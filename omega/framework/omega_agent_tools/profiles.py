@@ -15,4 +15,4 @@ PROFILES={
 def get_profile(name):
     if name not in PROFILES:raise ValueError("Unknown profile")
     title,protocol=PROFILES[name]
-    return f"ZENITH PROFILE — {title}\n{protocol}"
+    return f"ZEYIN PROFILE — {title}\n{protocol}"

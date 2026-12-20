@@ -1,0 +1,15 @@
+{
+  "repo": "anthropics/skills",
+  "ref": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+  "path": "skills/frontend-design/SKILL.md",
+  "sha": "a5333457c414d20d625f307df945842c0952ecc3",
+  "name": "frontend-design",
+  "distribution": "reviewed local adaptation; preserve upstream licenses and attribution",
+  "source_bytes": 9390,
+  "entrypoint_bytes": 1783,
+  "entrypoint_byte_reduction_pct": 81.0,
+  "original_sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3",
+  "optimized_sha256": "3313378bd0bdfee40c53c8aa5a8781d48c7b465c0010ac4f64de3f9323d23ffe",
+  "resources": 1,
+  "status": "local adaptation; review before installation"
+}

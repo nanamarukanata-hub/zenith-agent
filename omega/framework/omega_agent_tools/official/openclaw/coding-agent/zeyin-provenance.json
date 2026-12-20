@@ -1,0 +1,15 @@
+{
+  "repo": "openclaw/openclaw",
+  "ref": "780a73a176d218c1420311693e9e8f4def8c571a",
+  "path": "skills/coding-agent/SKILL.md",
+  "sha": "245f2f7e590629ce3a7949c6683b2126e12f5040",
+  "name": "coding-agent",
+  "distribution": "reviewed local adaptation; preserve upstream licenses and attribution",
+  "source_bytes": 10306,
+  "entrypoint_bytes": 2208,
+  "entrypoint_byte_reduction_pct": 78.6,
+  "original_sha256": "92e0d15efcef24305ee967281b08124198db41342dc1ad9c3327d9d197305a45",
+  "optimized_sha256": "cc9291b5a18895dec83096bb0565eba79e26effd99029bc0d8be78a30dd01cc9",
+  "resources": 1,
+  "status": "local adaptation; review before installation"
+}

@@ -1,0 +1,15 @@
+{
+  "repo": "google-gemini/demolab",
+  "ref": "482f4ef68d6faf4daca4443aca7a63d073f8f21d",
+  "path": "skills/gemini-frontend-design/SKILL.md",
+  "sha": "a9dbdc92e08e7ba7dfba3f5cc00b077bf662e357",
+  "name": "gemini-frontend-design",
+  "distribution": "reviewed local adaptation; preserve upstream licenses and attribution",
+  "source_bytes": 15982,
+  "entrypoint_bytes": 1811,
+  "entrypoint_byte_reduction_pct": 88.7,
+  "original_sha256": "ddb259be8994bd83beaac0c70eaa0d199175c4b54e4200bed5b82c0ec1614e23",
+  "optimized_sha256": "7d469fac2cd088b8e1b2ea03cd40d74d4ef9268140c3c14c412de105446d520f",
+  "resources": 1,
+  "status": "local adaptation; review before installation"
+}

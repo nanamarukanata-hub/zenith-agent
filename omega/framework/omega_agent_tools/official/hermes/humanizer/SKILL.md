@@ -13,7 +13,7 @@ metadata:
     related_skills: [songwriting-and-ai-music]
 ---
 
-# humanizer — Zenith Agent optimized upstream edition
+# humanizer — ZEYIN Agent optimized upstream edition
 
 Modified from NousResearch/hermes-agent at 050b618bfbc732d0c5c8ad3994a3bd121758d752, path `skills/creative/humanizer/SKILL.md`.
 Original author, metadata and license are retained; this is not a vendor release.

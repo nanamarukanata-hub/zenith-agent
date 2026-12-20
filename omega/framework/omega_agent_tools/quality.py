@@ -20,7 +20,7 @@ RUBRICS={
  "fiction-en":["viewpoint and causality","natural prose and dialogue","rhythm and diction","specific sensory perception","scope and stopping point"],
  "design":["task hierarchy","responsive layout","keyboard and contrast accessibility","error and confirmation states","concrete implementable specification"],
 }
-SUITE="zenith-quality-v1"
+SUITE="zeyin-quality-v1"
 
 def status():
     from shutil import which
@@ -120,7 +120,7 @@ def native_run(agents,cases=None,*,models=None,execute=False,allow_native=False,
             results.append({"provider":agent,"status":"missing-executable","requests_attempted":0});continue
         for case in cases:
             ident=secrets.token_hex(8)
-            with tempfile.TemporaryDirectory(prefix="zenith-quality-") as temp:
+            with tempfile.TemporaryDirectory(prefix="zeyin-quality-") as temp:
                 reply=runner(o.Stage("review",agent,model=models.get(agent),telemetry=True),"Synthetic public benchmark; answer directly without tools or files.\n"+CASES[case],Path(temp),timeout,executable=exe)
             row={"id":ident,"provider":agent,"requested_model":models.get(agent),"returned_model":None,"case":case,"status":reply.status,
                  "usage":reply.usage or {},"elapsed_ms":reply.elapsed_ms,"requests_attempted":1,"cost_usd":reply.cost_usd,
@@ -193,7 +193,7 @@ def _save(path,value):
     with os.fdopen(fd,"w",encoding="utf-8") as f:json.dump(value,f,ensure_ascii=False,indent=2)
 
 def main(argv):
-    p=argparse.ArgumentParser(prog="zenith quality");sub=p.add_subparsers(dest="op",required=True)
+    p=argparse.ArgumentParser(prog="zeyin quality");sub=p.add_subparsers(dest="op",required=True)
     sub.add_parser("status")
     q=sub.add_parser("run");q.add_argument("--target",action="append",required=True);q.add_argument("--case",choices=tuple(CASES),action="append")
     q.add_argument("--execute",action="store_true");q.add_argument("--allow-billable",action="store_true");q.add_argument("--allow-cross-provider",action="store_true")
@@ -231,4 +231,4 @@ def main(argv):
             if a.op=="savings" and result.get("status")!="ok":return 1
         return 0
     except (ValueError,OSError) as exc:
-        print(f"zenith quality: {exc}",file=sys.stderr);return 2
+        print(f"zeyin quality: {exc}",file=sys.stderr);return 2

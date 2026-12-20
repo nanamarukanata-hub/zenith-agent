@@ -1,6 +1,6 @@
-# ZENITH Agent cross-platform verification
+# ZEYIN Agent cross-platform verification
 
-A single Zenith-specific workflow runs builds, package dependency checks, all
+A single ZEYIN-specific workflow runs builds, package dependency checks, all
 unit/integration fixtures and isolated installed CLI smoke checks. It does not
 replace upstream Hermes workflows or execute remote model requests.
 
@@ -22,7 +22,7 @@ dependency incompatibilities with the current stable interpreter. Native
 Windows terminal interaction, physical hardware and live provider behavior
 remain outside this offline runner matrix.
 
-Only Zenith source/skill/workflow changes trigger automatic runs. Obsolete
+Only ZEYIN source/skill/workflow changes trigger automatic runs. Obsolete
 runs are cancelled and concurrency limited to four matrix jobs. Each
 matrix row builds and installs its own wheel with the MCP extra, checks
 dependencies, runs tests and verifies the actual installed CLI separately

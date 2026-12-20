@@ -1,4 +1,4 @@
-"""Original full-screen Zenith command navigator, with terminal-safe fallback."""
+"""Original full-screen ZEYIN command navigator, with terminal-safe fallback."""
 from __future__ import annotations
 
 import argparse
@@ -44,9 +44,9 @@ class Entry:
     alias_of: str | None = None
 
 def entries():
-    from .zenith import SLASH, ALIASES
+    from .zeyin import SLASH, ALIASES
     names=list(PREFERRED)+sorted(set(SLASH)-set(PREFERRED))
-    result=[Entry(name,tuple(SLASH[name]),DESCRIPTION.get(name,"Zenith command: "+" ".join(SLASH[name]))) for name in names if name in SLASH and name!="tui"]
+    result=[Entry(name,tuple(SLASH[name]),DESCRIPTION.get(name,"ZEYIN command: "+" ".join(SLASH[name]))) for name in names if name in SLASH and name!="tui"]
     result.extend(Entry(name,tuple(SLASH[target]),"Alias for /"+target,target)
                   for name,target in sorted(ALIASES.items()) if target!="tui")
     return result
@@ -97,9 +97,9 @@ def render(state,rows,data,width,height,color=False):
     width=max(1,min(width,150));height=max(1,min(height,46))
     out=[]
     if width<24 or height<9:
-        return "\n".join(clip(x,width) for x in ["Zenith Agent","Resize for command palette","Esc: exit"][:height])
+        return "\n".join(clip(x,width) for x in ["ZEYIN Agent","Resize for command palette","Esc: exit"][:height])
     wide=width>=78 and height>=15
-    title="Zenith Agent  "+str(data["version"])
+    title="ZEYIN Agent  "+str(data["version"])
     out.append(_style(clip(title,width),"1;36",color))
     out.append(clip("Command navigation  |  Preview unless explicitly authorized",width))
     out.append(_style("-"*width,"90",color))
@@ -205,7 +205,7 @@ def read_key():
 def _open(entry):
     """Leave alternate screen before line input, actual CLI and native output."""
     from .orchestrator import main as cli
-    print(f"Zenith  /{entry.name}\n{entry.description}\nRoute: {' '.join(entry.route)}")
+    print(f"ZEYIN  /{entry.name}\n{entry.description}\nRoute: {' '.join(entry.route)}")
     print("Enter arguments using quotes; blank opens help; :cancel returns.")
     print("Execution/edit/provider flags are never inserted automatically.")
     try:
@@ -215,15 +215,15 @@ def _open(entry):
         try:code=cli(["/"+entry.name,*args])
         except SystemExit as exc:code=exc.code
         if code:print(f"Command exited with status {code}.")
-        input("Enter to return to Zenith...")
+        input("Enter to return to ZEYIN...")
     except (EOFError,KeyboardInterrupt):return
     except (ValueError,OSError) as exc:
-        print("zenith: "+clean(exc),file=sys.stderr)
+        print("zeyin: "+clean(exc),file=sys.stderr)
         try:input("Enter to return...")
         except (EOFError,KeyboardInterrupt):pass
 
 def main(argv):
-    p=argparse.ArgumentParser(prog="zenith tui",description="Full-screen searchable command navigator")
+    p=argparse.ArgumentParser(prog="zeyin tui",description="Full-screen searchable command navigator")
     p.add_argument("--snapshot",action="store_true",help="Print a static plain frame instead of opening the terminal")
     p.add_argument("--plain",action="store_true",help="Disable color; retains keyboard navigation")
     p.add_argument("--width",type=int,default=100,help="Snapshot width")
@@ -234,7 +234,7 @@ def main(argv):
     if args.snapshot:
         print(render(state,rows,data,args.width,args.height));return 0
     if not sys.stdin.isatty() or not sys.stdout.isatty() or os.environ.get("TERM")=="dumb":
-        print("Zenith TUI requires a VT terminal; use zenith console or zenith tui --snapshot.",file=sys.stderr)
+        print("ZEYIN TUI requires a VT terminal; use zeyin console or zeyin tui --snapshot.",file=sys.stderr)
         return 2
     try:
         while True:
@@ -251,4 +251,4 @@ def main(argv):
             if chosen:_open(chosen)
     except KeyboardInterrupt:return 0
     except OSError as exc:
-        print(f"zenith tui: {clean(exc)}; use zenith console",file=sys.stderr);return 2
+        print(f"zeyin tui: {clean(exc)}; use zeyin console",file=sys.stderr);return 2

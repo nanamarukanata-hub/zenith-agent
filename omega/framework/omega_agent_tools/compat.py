@@ -42,7 +42,7 @@ FEATURES=[
 
 def matrix(agent=None):
     rows=[{"agent":a,"feature":f,"status":s,"route":r} for a,f,s,r in FEATURES if not agent or a in (agent,"all")]
-    return {"features":rows,"note":"Independent = Zenith equivalent, not exact UI/state parity. Native = delegated to installed official CLI, not verified live. Unavailable = no independent or native bridge claim."}
+    return {"features":rows,"note":"Independent = ZEYIN equivalent, not exact UI/state parity. Native = delegated to installed official CLI, not verified live. Unavailable = no independent or native bridge claim."}
 
 def _read(path):
     p=Path(path)
@@ -130,7 +130,7 @@ def artifacts(root):
     return {"files":rows,"note":"Integrity inventory only; does not render or visually assess artifacts, and never uploads them."}
 
 def main(argv):
-    p=argparse.ArgumentParser(prog="zenith compat");s=p.add_subparsers(dest="op",required=True)
+    p=argparse.ArgumentParser(prog="zeyin compat");s=p.add_subparsers(dest="op",required=True)
     m=s.add_parser("matrix");m.add_argument("--agent",choices=("claude","codex","opencode","antigravity","hermes","openclaw"))
     from . import command_compat
     commands=s.add_parser("commands",help="Documented vendor slash-command inventory")
@@ -166,4 +166,4 @@ def main(argv):
         else:r=schedule_complete(a.path,a.id,a.output,a.now,a.apply)
         print(json.dumps(r,ensure_ascii=False,indent=2));return 1 if r.get("status") in {"failed","missing-executable","probe-failed"} else 0
     except (ValueError,OSError) as exc:
-        print(f"zenith compat: {exc}",file=sys.stderr);return 2
+        print(f"zeyin compat: {exc}",file=sys.stderr);return 2

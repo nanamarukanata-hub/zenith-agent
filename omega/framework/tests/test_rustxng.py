@@ -61,7 +61,7 @@ class RustTests(unittest.TestCase):
         self.addCleanup(s.shutdown)
         env = patch.dict(
             os.environ,
-            ZENITH_RUSTXNG_URL=f"http://127.0.0.1:{s.server_port}",
+            ZEYIN_RUSTXNG_URL=f"http://127.0.0.1:{s.server_port}",
             TAVILY_API_KEY="sentinel",
         )
         env.start()
@@ -133,7 +133,7 @@ class RustTests(unittest.TestCase):
             "--execute",
             code=2,
         )
-        with patch.dict(os.environ, ZENITH_RUSTXNG_URL="https://example.org"):
+        with patch.dict(os.environ, ZEYIN_RUSTXNG_URL="https://example.org"):
             self.cli("search", "x", "--execute", code=2)
         self.assertFalse(self.calls)
 

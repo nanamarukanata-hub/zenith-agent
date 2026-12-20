@@ -1,4 +1,4 @@
-# Zenith Agent changelog
+# ZEYIN Agent changelog
 
 ## 0.15.1 — 2026-12-20
 
@@ -6,7 +6,7 @@
 
 ## 0.15.0 — 2026-12-20
 
-- Add zenith learn for scoped journals, opt-in discovery, Mem0 JSON import,
+- Add zeyin learn for scoped journals, opt-in discovery, Mem0 JSON import,
   non-destructive review and evidence-backed proposals. See [LEARNING.md](LEARNING.md).
 
 ## 0.14.0 — 2026-12-20
@@ -15,13 +15,13 @@
 
 ## 0.13.0 — 2026-12-20
 
-- Local RustXNG API adapter, standalone search, research routing and ZENITH 7 export.
+- Local RustXNG API adapter, standalone search, research routing and ZEYIN 7 export.
 - Concurrent rank fusion, Japanese passage windows and optional offline cross-encoder.
 - See SEARCH.md for setup, data flow, validation limits and rollback.
 
 ## 0.12.0 — 2026-12-20
 
-- Ship ZENITH 7 as zenith harness / z7 with four model profiles and six task plugins.
+- Ship ZEYIN 7 as zeyin harness / z7 with four model profiles and six task plugins.
 - Count optional evidence rows incrementally, verify the final budget, and keep
   full omission and duplicate indexes in local diagnostics. Token counting is optional.
 - Add packaged task initialization and smoke tests. No automatic provider calls.

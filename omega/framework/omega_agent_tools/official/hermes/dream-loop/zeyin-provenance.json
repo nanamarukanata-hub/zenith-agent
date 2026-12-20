@@ -1,0 +1,15 @@
+{
+  "repo": "NousResearch/hermes-agent",
+  "ref": "050b618bfbc732d0c5c8ad3994a3bd121758d752",
+  "path": "optional-skills/creative/dream-loop/SKILL.md",
+  "sha": "dc7e285d77c7685843df4c71041d6640162f1ffe",
+  "name": "dream-loop",
+  "distribution": "reviewed local adaptation; preserve upstream licenses and attribution",
+  "source_bytes": 13965,
+  "entrypoint_bytes": 1725,
+  "entrypoint_byte_reduction_pct": 87.6,
+  "original_sha256": "90cd89f6df5ce0bbb328790faa0f134be3cd9135ae68c74f6a223028c8bf8ee6",
+  "optimized_sha256": "be10f9a1b795b578139230012658449b564ac6267ba9fa53332ed4834401bba4",
+  "resources": 1,
+  "status": "local adaptation; review before installation"
+}

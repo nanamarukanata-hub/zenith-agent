@@ -1,0 +1,15 @@
+{
+  "repo": "openclaw/openclaw",
+  "ref": "780a73a176d218c1420311693e9e8f4def8c571a",
+  "path": "skills/oracle/SKILL.md",
+  "sha": "49838c29458b495bd2f92ab7ab204b175f491704",
+  "name": "oracle",
+  "distribution": "reviewed local adaptation; preserve upstream licenses and attribution",
+  "source_bytes": 4882,
+  "entrypoint_bytes": 1764,
+  "entrypoint_byte_reduction_pct": 63.9,
+  "original_sha256": "b150b967b1326bec594bf24f8bddf10aeb78b49a64c91091dcdf5fdad35402c1",
+  "optimized_sha256": "8f804442f3cdafc1ed22901e985ea889a902508bff0e789a8b977938e8a331f3",
+  "resources": 1,
+  "status": "local adaptation; review before installation"
+}

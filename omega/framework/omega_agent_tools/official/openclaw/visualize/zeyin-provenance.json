@@ -1,0 +1,15 @@
+{
+  "repo": "openclaw/openclaw",
+  "ref": "780a73a176d218c1420311693e9e8f4def8c571a",
+  "path": "skills/visualize/SKILL.md",
+  "sha": "27f8a9c948b5e8ccc0876ebdf7273851a641c072",
+  "name": "visualize",
+  "distribution": "reviewed local adaptation; preserve upstream licenses and attribution",
+  "source_bytes": 9089,
+  "entrypoint_bytes": 1335,
+  "entrypoint_byte_reduction_pct": 85.3,
+  "original_sha256": "2cde769a2b0118742fca3d39a68f61e3d73ec27b0ac6cd0a0ff9222e7250b7ec",
+  "optimized_sha256": "e2f361a6d27b485458acd40b9a9c4a69d6ea823a0f10eba30d3f1513ab27c196",
+  "resources": 1,
+  "status": "local adaptation; review before installation"
+}

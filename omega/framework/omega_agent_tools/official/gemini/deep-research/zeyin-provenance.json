@@ -1,0 +1,15 @@
+{
+  "repo": "google-gemini/demolab",
+  "ref": "482f4ef68d6faf4daca4443aca7a63d073f8f21d",
+  "path": "skills/deep-research/SKILL.md",
+  "sha": "840a26b78cb9c270529560fe009b686b91e48b4c",
+  "name": "deep-research",
+  "distribution": "reviewed local adaptation; preserve upstream licenses and attribution",
+  "source_bytes": 2200,
+  "entrypoint_bytes": 1994,
+  "entrypoint_byte_reduction_pct": 9.4,
+  "original_sha256": "8a6281487e06c65348a51eb0862b1f1782c8355cf1ceece096350f66acd86b8e",
+  "optimized_sha256": "ec87f64849691eed04be2c6a0e20e582e2802e0d89d01f72fc094996b9154274",
+  "resources": 1,
+  "status": "local adaptation; review before installation"
+}

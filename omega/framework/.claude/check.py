@@ -13,8 +13,8 @@ if mode == "status":
               (event.get("context_window") or {}).get("used_percentage")]
     print(root.name, *(ascii(str(x)) for x in labels), "%")
 elif mode == "wait":
-    print("\aZENITH: input required", file=sys.stderr)
-    print(json.dumps({"systemMessage": "ZENITH: input required"}))
+    print("\aZEYIN: input required", file=sys.stderr)
+    print(json.dumps({"systemMessage": "ZEYIN: input required"}))
 elif mode == "start":
     config = root / ".mcp.json"
     if config.is_file() and not config.is_symlink():

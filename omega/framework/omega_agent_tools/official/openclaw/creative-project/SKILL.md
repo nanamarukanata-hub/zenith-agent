@@ -3,7 +3,7 @@ name: creative-project
 description: Design or revise branding, visual identities, logos, posters, illustrations, and social-media assets using project artwork or image references. Inspect the existing visual language, choose references, and iterate on named candidates.
 ---
 
-# creative-project — Zenith Agent optimized upstream edition
+# creative-project — ZEYIN Agent optimized upstream edition
 
 Modified from openclaw/openclaw at 780a73a176d218c1420311693e9e8f4def8c571a, path `skills/creative-project/SKILL.md`.
 Original author, metadata and license are retained; this is not a vendor release.

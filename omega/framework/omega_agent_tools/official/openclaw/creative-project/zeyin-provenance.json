@@ -1,0 +1,15 @@
+{
+  "repo": "openclaw/openclaw",
+  "ref": "780a73a176d218c1420311693e9e8f4def8c571a",
+  "path": "skills/creative-project/SKILL.md",
+  "sha": "6e1f05da340b8609663ab19afe9a35fa3e68a927",
+  "name": "creative-project",
+  "distribution": "reviewed local adaptation; preserve upstream licenses and attribution",
+  "source_bytes": 6276,
+  "entrypoint_bytes": 1567,
+  "entrypoint_byte_reduction_pct": 75.0,
+  "original_sha256": "597f3311d66d11fb36e62e208e4b00875c1ffeb2090e3bd01562e90aa8249081",
+  "optimized_sha256": "857ead307f095d3b49f523b76d1bd86bfde52923bcd145c3842195cc860f8c07",
+  "resources": 1,
+  "status": "local adaptation; review before installation"
+}

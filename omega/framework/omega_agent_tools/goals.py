@@ -32,7 +32,7 @@ def read(path):
     return doc
 
 def _save(path,doc):
-    path=Path(path);fd,tmp=tempfile.mkstemp(prefix=".zenith-goal-",dir=path.parent)
+    path=Path(path);fd,tmp=tempfile.mkstemp(prefix=".zeyin-goal-",dir=path.parent)
     try:
         with os.fdopen(fd,"w",encoding="utf-8") as s:json.dump(doc,s,ensure_ascii=False,indent=2)
         os.replace(tmp,path)

@@ -1,0 +1,15 @@
+{
+  "repo": "NousResearch/hermes-agent",
+  "ref": "050b618bfbc732d0c5c8ad3994a3bd121758d752",
+  "path": "skills/creative/claude-design/SKILL.md",
+  "sha": "1e6382d9ea632998b9d90559977d9f4c18a7f41e",
+  "name": "claude-design",
+  "distribution": "reviewed local adaptation; preserve upstream licenses and attribution",
+  "source_bytes": 25204,
+  "entrypoint_bytes": 1940,
+  "entrypoint_byte_reduction_pct": 92.3,
+  "original_sha256": "7f298ce7f6b6c8bec086821fde283f41b02b10b15caa587c739ad0fe80e96ce7",
+  "optimized_sha256": "dd8fbea1ec05f3140de1d2e23a266764f05fc341958a9a2e8f1484b2d89a5c4a",
+  "resources": 1,
+  "status": "local adaptation; review before installation"
+}

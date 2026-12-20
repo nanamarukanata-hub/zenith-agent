@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 from omega_agent_tools import orchestrator as o, active_skills, claw, gateway
 from omega_agent_tools.openclaw_inventory import inventory
-from omega_agent_tools.zenith import slash_command
+from omega_agent_tools.zeyin import slash_command
 
 class OpenClawTest(unittest.TestCase):
     def test_isolated_native_policy(self):

@@ -267,7 +267,7 @@ def main(argv=None):
         OSError,
         ImportError,
     ) as exc:
-        print("zenith harness:", exc, file=sys.stderr)
+        print("zeyin harness:", exc, file=sys.stderr)
         return 2
 
 

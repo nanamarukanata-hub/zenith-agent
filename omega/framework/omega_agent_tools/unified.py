@@ -20,7 +20,7 @@ CAPABILITIES = {
     "provider-routing": {"default":"opencode","alternatives":["omega api"]},
     "ui-work": {"default":"antigravity","alternatives":["native provider extensions"]},
     "memory-and-automation": {"default":"hermes","alternatives":["openclaw","omega memory"]},
-    "openclaw-native": {"default":"zenith claw","alternatives":["zenith run --agent openclaw","zenith native openclaw"]},
+    "openclaw-native": {"default":"zeyin claw","alternatives":["zeyin run --agent openclaw","zeyin native openclaw"]},
     "skills": {"default":"omega skills","alternatives":["native skill commands"]},
     "mcp": {"default":"omega mcp","alternatives":["native MCP commands"]},
     "sessions-plugins-hooks-settings": {"default":"omega native","alternatives":[]},

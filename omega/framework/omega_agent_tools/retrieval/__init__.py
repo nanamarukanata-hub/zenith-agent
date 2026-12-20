@@ -1,1 +1,1 @@
-"""Local evidence retrieval for ZENITH."""
+"""Local evidence retrieval for ZEYIN."""

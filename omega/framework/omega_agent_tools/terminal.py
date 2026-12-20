@@ -1,4 +1,4 @@
-"""Zenith terminal interface. Pure rendering; never starts providers itself."""
+"""ZEYIN terminal interface. Pure rendering; never starts providers itself."""
 from __future__ import annotations
 
 import argparse
@@ -49,7 +49,7 @@ def status_data():
 def dashboard(data, width=80, color=False):
     width=max(24,min(width,120))
     paint=lambda text, style: decorate(text,style,color)
-    rows=[paint("ZENITH AGENT", "brand")+"  "+clip("v"+data["version"],max(4,width-15)),
+    rows=[paint("ZEYIN Agent", "brand")+"  "+clip("v"+data["version"],max(4,width-15)),
           paint("-"*width,"muted"),"Preview by default",
           "",paint("Native agents / PATH","strong")]
     for name,agent in data["agents"].items():
@@ -95,14 +95,14 @@ def help_text():
 
 def console(plain=False):
     from . import orchestrator as orch
-    from .zenith import SLASH,ALIASES
+    from .zeyin import SLASH,ALIASES
     def render():
         print(dashboard(status_data(),shutil.get_terminal_size((80,24)).columns,use_color(sys.stdout,plain)))
     render()
     print(":help for controls; :quit to exit.")
     while True:
         try:
-            line=input(decorate("zenith> ","brand",use_color(sys.stdout,plain))).strip()
+            line=input(decorate("zeyin> ","brand",use_color(sys.stdout,plain))).strip()
         except (EOFError,KeyboardInterrupt):
             print();return 0
         if line in {":quit",":exit","exit","quit","/exit","/quit"}:return 0
@@ -127,12 +127,12 @@ def console(plain=False):
         except SystemExit as exc:
             if exc.code:print(f"Command exited with status {exc.code}.",file=sys.stderr)
         except (ValueError,OSError) as exc:
-            print(f"zenith: {clean(exc)}",file=sys.stderr)
+            print(f"zeyin: {clean(exc)}",file=sys.stderr)
         except KeyboardInterrupt:
             print("\nCommand interrupted.",file=sys.stderr)
 
 def main(argv):
-    parser=argparse.ArgumentParser(prog="zenith dashboard",description="Local provider setup and command palette")
+    parser=argparse.ArgumentParser(prog="zeyin dashboard",description="Local provider setup and command palette")
     parser.add_argument("--plain",action="store_true",help="Disable ANSI styling")
     parser.add_argument("--json",action="store_true",help="Machine-readable status")
     parser.add_argument("--width",type=int,default=None,help="Terminal layout width")

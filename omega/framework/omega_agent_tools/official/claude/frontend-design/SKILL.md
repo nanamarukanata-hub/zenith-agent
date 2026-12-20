@@ -4,7 +4,7 @@ description: Guidance for distinctive, intentional visual design when building n
 license: Complete terms in LICENSE.txt
 ---
 
-# frontend-design — Zenith Agent optimized upstream edition
+# frontend-design — ZEYIN Agent optimized upstream edition
 
 Modified from anthropics/skills at c82f95bc9d46711013adb11f692bcd915f559ce0, path `skills/frontend-design/SKILL.md`.
 Original author, metadata and license are retained; this is not a vendor release.

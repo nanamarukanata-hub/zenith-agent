@@ -1,8 +1,8 @@
-# ZENITH Agent (0.14.0)
+# ZEYIN Agent (0.14.0)
 
 ## ローカル検索と Muse VM
 
-[導入設計・復旧・Promptfoo評価](MUSE-VM.md) ｜ `zenith recall` で作品ID・話数・資料種別を絞り、ZENITH 7へ出力。E5とsqlite-vecは任意です。
+[導入設計・復旧・Promptfoo評価](MUSE-VM.md) ｜ `zeyin recall` で作品ID・話数・資料種別を絞り、ZEYIN 7へ出力。E5とsqlite-vecは任意です。
 
 An independently installable Python toolkit maintained in PROJECT OMEGA for offline
 validation, dependency ordering and reproducible exports of Agent Skills-style bundles.
@@ -10,18 +10,18 @@ It does not require the Hermes runtime, an LLM account or API credentials.
 
 ## RustXNG 検索
 
-[導入・日本語再ランキング・連携設計](SEARCH.md) ｜ RustXNG 起動後に `zenith /search "検索語" --execute` で検索。生成AIキーは不要です。調査モードは `zenith /deepresearch "質問" --backend rustxng --share-sources --execute` で利用できます。
+[導入・日本語再ランキング・連携設計](SEARCH.md) ｜ RustXNG 起動後に `zeyin /search "検索語" --execute` で検索。生成AIキーは不要です。調査モードは `zeyin /deepresearch "質問" --backend rustxng --share-sources --execute` で利用できます。
 
-## ZENITH 7 ハーネス
+## ZEYIN 7 ハーネス
 
-[Wonder 専用指示書](omega_agent_tools/harness/ZENITH-Wonder.md) ・ [Claude / GPT / Muse と検証手順](omega_agent_tools/harness/README.md)
+[Wonder 専用指示書](omega_agent_tools/harness/ZEYIN-Wonder.md) ・ [Claude / GPT / Muse と検証手順](omega_agent_tools/harness/README.md)
 
 リポジトリのルートで次を実行。初回は作成された依頼ファイルを編集してから pack を実行します。
 
 ```bash
 python -m pip install "./omega/framework[harness]"
-zenith harness init --out my-task.json
-zenith harness pack my-task.json --model wonder --budget 1800 --out prompt.txt
+zeyin harness init --out my-task.json
+zeyin harness pack my-task.json --model wonder --budget 1800 --out prompt.txt
 ```
 
 pack はモデルを呼び出しません。辞書を取得せずに使う場合は --bytes --budget 6000 を指定できます。指示書を直接使う場合、同内容を重ねる必要はありません。
@@ -38,46 +38,46 @@ OpenAI 互換の Chat Completions に対応した接続先と、そのサービ�
 下の PowerShell 例ではキーを履歴に直接書かず、現在のセッションの環境変数に設定します。
 
 ```powershell
-$env:ZENITH_BASE_URL = "https://api.example.com/v1"
-$env:ZENITH_MODEL = "your-model-id"
-$env:ZENITH_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "API key" -AsSecureString)).Password
-zenith run "接続を確認して短く返答" --allow-billable
-zenith /novel "雨の博多駅を舞台に冒頭を書いて" --allow-billable --execute
-zenith /design "幅80列の端末向けにレイアウトを提案して" --allow-billable --execute
-zenith /code "テストの構成を調べて" --share-workspace --allow-billable --execute
+$env:ZEYIN_BASE_URL = "https://api.example.com/v1"
+$env:ZEYIN_MODEL = "your-model-id"
+$env:ZEYIN_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "API key" -AsSecureString)).Password
+zeyin run "接続を確認して短く返答" --allow-billable
+zeyin /novel "雨の博多駅を舞台に冒頭を書いて" --allow-billable --execute
+zeyin /design "幅80列の端末向けにレイアウトを提案して" --allow-billable --execute
+zeyin /code "テストの構成を調べて" --share-workspace --allow-billable --execute
 ```
 
 Replace the example URL and model. Use a dedicated key for the chosen host.
-Clear it with `Remove-Item Env:ZENITH_API_KEY` before changing hosts.
+Clear it with `Remove-Item Env:ZEYIN_API_KEY` before changing hosts.
 For a local server in a fresh Bash session, use its actual port and model ID.
 
 ```bash
-export ZENITH_BASE_URL=http://127.0.0.1:1234/v1
-export ZENITH_MODEL=your-local-model
-zenith api "こんにちは" --execute
-zenith /ultrareview "この設計をレビュー" --execute
-zenith workflow "READMEの誤字を修正" --cwd . --share-workspace --allow-edits --session-dir ../zenith-session-01 --execute
+export ZEYIN_BASE_URL=http://127.0.0.1:1234/v1
+export ZEYIN_MODEL=your-local-model
+zeyin api "こんにちは" --execute
+zeyin /ultrareview "この設計をレビュー" --execute
+zeyin workflow "READMEの誤字を修正" --cwd . --share-workspace --allow-edits --session-dir ../zeyin-session-01 --execute
 ```
 
 - The base may end in `/chat/completions`. Remote requests require HTTPS, a bearer key and `--allow-billable`. Loopback HTTP permits a missing key. Check costs even for local gateways that forward requests. No probes, redirects, retries or automatic failover. The key is an environment variable, visible to child processes.
-- `--provider` overrides `ZENITH_PROVIDER`, which overrides automatic `custom` selection from `ZENITH_BASE_URL`. For built-ins, use their own key variable (e.g. `GROQ_API_KEY` for `groq`). `--model` overrides `ZENITH_MODEL`. With no API selection, native routing remains available. Explicit native agents and native commands still require their own installations.
+- `--provider` overrides `ZEYIN_PROVIDER`, which overrides automatic `custom` selection from `ZEYIN_BASE_URL`. For built-ins, use their own key variable (e.g. `GROQ_API_KEY` for `groq`). `--model` overrides `ZEYIN_MODEL`. With no API selection, native routing remains available. Explicit native agents and native commands still require their own installations.
 - Without `--execute` commands preview the plan. Text-only runs omit tool definitions. API council, `/swarm` and `/ultrareview` combine perspectives in one model response, without independent reviewers. Use `--share-workspace` only in a trusted directory. Tool use requires function calling support. API workflow uses one bounded tool session with self-review. Editing requires the three permissions/paths shown above and a new journal outside the workspace.
 - `agent`, `/code`, `research`, `interview` and `btw` share the provider selection. Existing sharing rules still apply. Web search uses Tavily by default or RustXNG with `--backend rustxng`. Native OAuth, sessions and vendor-only features remain native.
 
-## Zenith command center
+## ZEYIN command center
 
 ```bash
-zenith --version
-zenith dashboard                 # local setup, no provider calls
-zenith dashboard --json          # automation
-zenith console                   # interactive command palette
-zenith tui                       # fullscreen keyboard navigator
-zenith tui --snapshot --width 100 --height 26  # static preview
-zenith compat commands --summary # curated vendor command inventory
-zenith compat command claude ultrareview      # describe available route
-zenith /antigravity:swarm         # local-equivalent route preview; no execution
-zenith /ultrarebiw "Review the repository"   # preview
-zenith /DeepResearch "Research the topic"    # preview; existing flags apply
+zeyin --version
+zeyin dashboard                 # local setup, no provider calls
+zeyin dashboard --json          # automation
+zeyin console                   # interactive command palette
+zeyin tui                       # fullscreen keyboard navigator
+zeyin tui --snapshot --width 100 --height 26  # static preview
+zeyin compat commands --summary # curated vendor command inventory
+zeyin compat command claude ultrareview      # describe available route
+zeyin /antigravity:swarm         # local-equivalent route preview; no execution
+zeyin /ultrarebiw "Review the repository"   # preview
+zeyin /DeepResearch "Research the topic"    # preview; existing flags apply
 ```
 
 The console supports `:status`, `:commands <query>`, `:help` and `:quit`.
@@ -433,19 +433,19 @@ add `--allow-memory-read` only if sharing notes is intended. OpenCode fragments
 target V2; other versions may require different schema. The generated launch uses
 the Python interpreter running OMEGA, so keep that environment installed.
 
-# Zenith Agent 0.4 — operational CLI and optimized official skills
+# ZEYIN Agent 0.4 — operational CLI and optimized official skills
 
-Product name is **Zenith Agent**; the distribution and the existing `omega` command
+Product name is **ZEYIN Agent**; the distribution and the existing `omega` command
 are retained for backward compatibility. Install from a checkout:
 
 ```bash
 python -m pip install ./omega/framework
-zenith --version
-zenith /help
-zenith /ultrarebiw "Review the implementation"
-zenith /deepresearch "Compare primary sources" --provider openrouter
-zenith /novel "Write Japanese fiction with consistent character voices"
-zenith /compact "Find the audio sample rate" --file notes.md --budget 2048 --include-text
+zeyin --version
+zeyin /help
+zeyin /ultrarebiw "Review the implementation"
+zeyin /deepresearch "Compare primary sources" --provider openrouter
+zeyin /novel "Write Japanese fiction with consistent character voices"
+zeyin /compact "Find the audio sample rate" --file notes.md --budget 2048 --include-text
 ```
 
 Commands default to planning where applicable. Use `--execute` and the relevant
@@ -483,17 +483,17 @@ verified per-skill redistribution license; keep local use within applicable term
 Use a reviewed full local source checkout, retaining all included resources and licenses:
 
 ```bash
-zenith skills optimized  # pinned repo, commit and exact blob IDs
-zenith skills fetch --provider gemini --revision 482f4ef68d6faf4daca4443aca7a63d073f8f21d --output ./gemini-source --execute
-zenith skills optimize --repository google-gemini/demolab --source ./gemini-source --output ./gemini-optimized --name gemini-frontend-design
-zenith skills optimize --repository google-gemini/demolab --source ./gemini-source --output ./gemini-optimized --name gemini-frontend-design --apply
+zeyin skills optimized  # pinned repo, commit and exact blob IDs
+zeyin skills fetch --provider gemini --revision 482f4ef68d6faf4daca4443aca7a63d073f8f21d --output ./gemini-source --execute
+zeyin skills optimize --repository google-gemini/demolab --source ./gemini-source --output ./gemini-optimized --name gemini-frontend-design
+zeyin skills optimize --repository google-gemini/demolab --source ./gemini-source --output ./gemini-optimized --name gemini-frontend-design --apply
 ```
 
 For a full local checkout use `--source` directly if archive limits prevent fetching.
 The optimizer refuses changed upstream SKILL.md blobs, symlinks, existing output,
 and writes separate copies without altering or executing upstream files. Other
 resources are copied but not trust-verified by the skill blob hash. Review and
-manually import into the intended host; use a local `SKILL.md` as a Zenith context
+manually import into the intended host; use a local `SKILL.md` as a ZEYIN context
 file only with explicit consent to share it. Match the original reference paths.
 For complex tasks the original must be read. Do not mix every design protocol
 on every request: choose one lead based on artifact type, then load precise
@@ -502,20 +502,20 @@ complementary sections only when needed.
 ## Independent tools and remaining scope
 
 ```bash
-zenith /code "Inspect and update the README" --provider openrouter --cwd ./project
-zenith /code "Inspect and update the README" --provider openrouter --cwd ./project --execute --share-workspace --allow-edits --session-dir ./private-journal
-zenith /diff ./private-journal
-zenith /undo ./private-journal             # preview
-zenith /undo ./private-journal --apply
-zenith /sync ./obsidian-omega              # managed notes preview
-zenith /test --suite unittest --execute --allow-project-code
+zeyin /code "Inspect and update the README" --provider openrouter --cwd ./project
+zeyin /code "Inspect and update the README" --provider openrouter --cwd ./project --execute --share-workspace --allow-edits --session-dir ./private-journal
+zeyin /diff ./private-journal
+zeyin /undo ./private-journal             # preview
+zeyin /undo ./private-journal --apply
+zeyin /sync ./obsidian-omega              # managed notes preview
+zeyin /test --suite unittest --execute --allow-project-code
 ```
 
 API-based independent loop supports list/read/text edits, bounded function calls,
 external journal, checked diff/rollback, and explicit workspace sharing. Depends
 on tool-call support by the selected model. No unrestricted shell, browser or
 automatic dependency installation. Resume passes an excerpt, not an exact
-provider-side session. Obsidian sync manages Zenith note files only, preserves
+provider-side session. Obsidian sync manages ZEYIN note files only, preserves
 conflicts, and does not delete arbitrary vault files. Native agents keep their
 own authentication, native tools and command formats; no hidden vendor feature
 or subscription is unlocked or cloned.
@@ -535,7 +535,7 @@ and native installation/real cloud functionality. Keep evidence-gated promotion
 opt-in; a smoke-test score is not proof of general model superiority.
 
 
-# Zenith Agent 0.5 — official skill runtime and dedicated local functions
+# ZEYIN Agent 0.5 — official skill runtime and dedicated local functions
 
 ## Pinned official coverage
 
@@ -561,16 +561,16 @@ is byte-identical to the upstream blob, and the optimized entrypoint is regenera
 and validated before use; original licenses and provenance retained.
 
 ```bash
-zenith skills active                       # packaged vs local-only
-zenith /skill humanizer --entrypoint        # entrypoint and original section index
-zenith /skill humanizer --section 1         # bounded exact original section
-zenith /novel "執筆：人物の口調と視点を維持"       # auto-selects upstream Humanizer
-zenith /english "Rewrite the scene with natural dialogue"
-zenith /design "Original responsive web page"  # chooses one suitable lead
-zenith /design "Original 3D scene"          # Dream Loop
-zenith /code "Write a scene" --profile fiction-ja --skill humanizer
-zenith /code "Use a specific section" --skill humanizer --skill-section 1
-zenith /write "Use a locally adapted skill" --skill doc-coauthoring --skill-dir ./optimized/doc-coauthoring
+zeyin skills active                       # packaged vs local-only
+zeyin /skill humanizer --entrypoint        # entrypoint and original section index
+zeyin /skill humanizer --section 1         # bounded exact original section
+zeyin /novel "執筆：人物の口調と視点を維持"       # auto-selects upstream Humanizer
+zeyin /english "Rewrite the scene with natural dialogue"
+zeyin /design "Original responsive web page"  # chooses one suitable lead
+zeyin /design "Original 3D scene"          # Dream Loop
+zeyin /code "Write a scene" --profile fiction-ja --skill humanizer
+zeyin /code "Use a specific section" --skill humanizer --skill-section 1
+zeyin /write "Use a locally adapted skill" --skill doc-coauthoring --skill-dir ./optimized/doc-coauthoring
 ```
 
 For native execution use `--execute`; for independent API execution also
@@ -583,9 +583,9 @@ requested sections, not the entire skill corpus.
 ## Research and review
 
 ```bash
-zenith /deepresearch "Compare evidence and opposing claims"
-zenith /deepresearch "Compare official sources" --execute --share-sources
-zenith research "Compare methods" --web-search --track "primary source" --track "counter evidence" --verify --extract
+zeyin /deepresearch "Compare evidence and opposing claims"
+zeyin /deepresearch "Compare official sources" --execute --share-sources
+zeyin research "Compare methods" --web-search --track "primary source" --track "counter evidence" --verify --extract
 ```
 
 Deep Research now plans three bounded disjoint search tracks, deduplicates URLs,
@@ -602,20 +602,20 @@ the default, and credentials are not used by the tests.
 ## Local dedicated operations
 
 ```bash
-zenith /undo ./private-journal --apply
-zenith /redo ./private-journal --apply
-zenith /fork ./private-journal ./branch-checkpoint
-zenith /resume "Continue based on checkpoint" --resume-dir ./branch-checkpoint
-zenith /session-context ./private-journal
-zenith /sessions ./journal-parent
-zenith /btw ./private-journal "Why did the last step fail?"   # preview, read-only
-zenith /btw ./private-journal "Why did the last step fail?" --execute --share-session
-zenith /export-session ./private-journal ./export.json --confirm-private-export
-zenith /grill-me "Clarify the implementation requirements" --execute
-zenith /goal create ./goal.json "Implement requested feature" --criterion "Tests pass" --stop "All criteria verified"
-zenith /goal check ./goal.json 1 --status pass --evidence "Local test output" --apply
-zenith /goal finish ./goal.json --apply
-zenith /code "Implement task" --max-output-tokens 4096 --token-stop 18000 --context-bytes 32000
+zeyin /undo ./private-journal --apply
+zeyin /redo ./private-journal --apply
+zeyin /fork ./private-journal ./branch-checkpoint
+zeyin /resume "Continue based on checkpoint" --resume-dir ./branch-checkpoint
+zeyin /session-context ./private-journal
+zeyin /sessions ./journal-parent
+zeyin /btw ./private-journal "Why did the last step fail?"   # preview, read-only
+zeyin /btw ./private-journal "Why did the last step fail?" --execute --share-session
+zeyin /export-session ./private-journal ./export.json --confirm-private-export
+zeyin /grill-me "Clarify the implementation requirements" --execute
+zeyin /goal create ./goal.json "Implement requested feature" --criterion "Tests pass" --stop "All criteria verified"
+zeyin /goal check ./goal.json 1 --status pass --evidence "Local test output" --apply
+zeyin /goal finish ./goal.json --apply
+zeyin /code "Implement task" --max-output-tokens 4096 --token-stop 18000 --context-bytes 32000
 ```
 
 Undo/redo validate the entire session's expected file hashes, preserve forward
@@ -653,29 +653,29 @@ Tavily extract (https://docs.tavily.com/documentation/api-reference/endpoint/ext
   local review. No live provider billing/quality benchmark was performed.
 - Keep upstream root and Hermes runtime untouched and merge only after review.
 
-# Zenith Agent 0.6 — OpenClaw integration
+# ZEYIN Agent 0.6 — OpenClaw integration
 
 OpenClaw is the sixth native agent (alongside Claude Code, Codex, OpenCode,
-Antigravity and Hermes). Zenith uses the official local, single-turn
+Antigravity and Hermes). ZEYIN uses the official local, single-turn
 `openclaw agent exec` interface with isolated temporary state, a restricted
 tool allowlist and a stable JSON output envelope. This is not an OS sandbox.
 Install OpenClaw yourself and configure supported model credentials as needed.
-Zenith does not provision a Gateway or bypass provider authentication.
+ZEYIN does not provision a Gateway or bypass provider authentication.
 
 ```bash
-zenith /openclaw "Review this project"                         # preview
-zenith /openclaw "Review this project" --execute --allow-openclaw-native
-zenith /swarm "Compare six independent approaches"            # preview
-zenith /claw-inventory                                        # offline skill coverage
-zenith /claw-gateway                                          # preview
-zenith /claw-gateway --execute --allow-openclaw-native
-zenith /claw-skills --execute --allow-openclaw-native
-zenith /claw-cron --execute --allow-openclaw-native
-zenith /claw-memory --execute --allow-openclaw-native
-zenith /claw-sessions --execute --allow-openclaw-native
-zenith claw skill-info creative-project
-zenith claw skill-check
-zenith /openclaw "Plan a creative scene" --skill openclaw:creative-project
+zeyin /openclaw "Review this project"                         # preview
+zeyin /openclaw "Review this project" --execute --allow-openclaw-native
+zeyin /swarm "Compare six independent approaches"            # preview
+zeyin /claw-inventory                                        # offline skill coverage
+zeyin /claw-gateway                                          # preview
+zeyin /claw-gateway --execute --allow-openclaw-native
+zeyin /claw-skills --execute --allow-openclaw-native
+zeyin /claw-cron --execute --allow-openclaw-native
+zeyin /claw-memory --execute --allow-openclaw-native
+zeyin /claw-sessions --execute --allow-openclaw-native
+zeyin claw skill-info creative-project
+zeyin claw skill-check
+zeyin /openclaw "Plan a creative scene" --skill openclaw:creative-project
 ```
 
 The managed path grants read-only tools by default; explicit edit permission
@@ -689,7 +689,7 @@ fragment is available under the OpenClaw host in the existing gateway tool.
 
 The entire pinned OpenClaw `skills/` directory catalog (52 SKILL.md originals,
 commit `780a73a176d218c1420311693e9e8f4def8c571a`) is now covered by exact
-blob-verified, task-specific transformation routes. The full Zenith catalog
+blob-verified, task-specific transformation routes. The full ZEYIN catalog
 contains 103 entries across upstream sources. Five OpenClaw standalone
 adaptations are bundled with their original documents and license:
 creative-project, coding-agent, visualize, oracle and summarize. The other
@@ -715,7 +715,7 @@ jobs, connected channels and external services have not been live-tested.
 The integration is verified with subprocess fixtures, pinned source hashes,
 and offline CLI tests, not a claim of full native feature parity.
 
-# Zenith Agent 0.7 — expanded official-source inventory, compatibility and quality
+# ZEYIN Agent 0.7 — expanded official-source inventory, compatibility and quality
 
 This release keeps the previous 103 individually adapted official skills and
 adds 16 source-specific, hash-checked routes (total **119**; 13 ship as bundles).
@@ -742,21 +742,21 @@ Inventory counts overlap with individually adapted skills; do not add the
 numbers together. Inventory records are source metadata, not copied proprietary
 skill contents, hand-reviewed transformations, permission grants or functional
 test proof. The generic source loader verifies the exact local original Git blob
-and exposes original sections, including the preamble, through Zenith's
+and exposes original sections, including the preamble, through ZEYIN's
 existing native and API paths. It does not execute upstream scripts, verify
 resource hashes or auto-select arbitrary catalog skills. Review their license,
 resources and side effects; use the existing `--share-skill` consent.
 
 ```bash
-zenith /skill-inventory --summary
-zenith skills inventory --query gemini-api-dev
-zenith skills inspect-official 'catalog:google-gemini/gemini-skills:skills/gemini-api-dev/SKILL.md' --skill-dir ./gemini-skills
-zenith /code "Implement the API client" --skill 'catalog:google-gemini/gemini-skills:skills/gemini-api-dev/SKILL.md' --skill-dir ./gemini-skills
-zenith skills optimize --repository google-gemini/gemini-skills --source ./gemini-skills --output ./adapted-gemini --apply
-zenith /compat --agent antigravity
-zenith /schedule create ./queue.json '2026-12-20T09:00:00+09:00' 'Review release notes' --every-hours 24 --apply
-zenith /schedule due ./queue.json
-zenith /artifact ./reviewed-output-directory
+zeyin /skill-inventory --summary
+zeyin skills inventory --query gemini-api-dev
+zeyin skills inspect-official 'catalog:google-gemini/gemini-skills:skills/gemini-api-dev/SKILL.md' --skill-dir ./gemini-skills
+zeyin /code "Implement the API client" --skill 'catalog:google-gemini/gemini-skills:skills/gemini-api-dev/SKILL.md' --skill-dir ./gemini-skills
+zeyin skills optimize --repository google-gemini/gemini-skills --source ./gemini-skills --output ./adapted-gemini --apply
+zeyin /compat --agent antigravity
+zeyin /schedule create ./queue.json '2026-12-20T09:00:00+09:00' 'Review release notes' --every-hours 24 --apply
+zeyin /schedule due ./queue.json
+zeyin /artifact ./reviewed-output-directory
 ```
 
 The scheduling feature is a local instruction queue with UTC timestamps, optional
@@ -771,11 +771,11 @@ credentials and consent, and may incur vendor usage charges.
 ## Reproducible quality and token measurement
 
 ```bash
-zenith quality status
-zenith quality run --target openrouter=openrouter/free
-zenith quality run --target openrouter=openrouter/free --execute --report ./quality.json --blind ./blind.json
-zenith quality native --agent claude --agent codex --agent opencode --agent antigravity --agent hermes --agent openclaw
-zenith quality score ./quality.json ./ratings.json
+zeyin quality status
+zeyin quality run --target openrouter=openrouter/free
+zeyin quality run --target openrouter=openrouter/free --execute --report ./quality.json --blind ./blind.json
+zeyin quality native --agent claude --agent codex --agent opencode --agent antigravity --agent hermes --agent openclaw
+zeyin quality score ./quality.json ./ratings.json
 ```
 
 The four synthetic cases cover Japanese fiction, English fiction, exact
@@ -840,7 +840,7 @@ upstream root settings were changed.
 
 ### 0.16.0 • Local decision review
 
-Run `zenith contra ./notes --headers` or `zenith /contra ./notes --strict --snapshot ./review-001`.
+Run `zeyin contra ./notes --headers` or `zeyin /contra ./notes --strict --snapshot ./review-001`.
 The latter writes three private Markdown reports to a new directory outside the input.
 Never commit those reports. Exit 2 in strict mode means findings or skipped files. Inspect coverage even on success.
 Use YAML front matter with a stable key, e.g.
@@ -854,7 +854,7 @@ checked: 2026-12-01
 ---
 ```
 
-Optional work and world must match exactly (default both empty). For verified zenith-canon
+Optional work and world must match exactly (default both empty). For verified zeyin-canon
 JSON records include source, key, value, from and optional exclusive until, then pass
 `--work demo --world canon --episode 12`. Undated claims do not expire.
 Age uses checked, default threshold 90 days (--days). GHOST compares values checked in

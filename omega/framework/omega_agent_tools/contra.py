@@ -18,7 +18,7 @@ def rows(body):
             if not isinstance(note, dict):
                 raise ValueError("invalid metadata")
             yield dict(note, value=note["claim"])
-    for block in re.findall(r"^```zenith-canon[ \t]*\n(.*?)^```[ \t]*$", body, re.M | re.S):
+    for block in re.findall(r"^```(?:zeyin|zenith)-canon[ \t]*\n(.*?)^```[ \t]*$", body, re.M | re.S):
         records = json.loads(block)
         if not isinstance(records, list):
             raise ValueError("expected list")
@@ -113,7 +113,7 @@ def snapshot(report, output):
 
 
 def main(argv):
-    p = argparse.ArgumentParser(prog="zenith contra")
+    p = argparse.ArgumentParser(prog="zeyin contra")
     p.add_argument("root", type=Path)
     p.add_argument("--work", default="")
     p.add_argument("--world", default="")

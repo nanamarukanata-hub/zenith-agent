@@ -1,0 +1,15 @@
+{
+  "repo": "anthropics/skills",
+  "ref": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+  "path": "skills/brand-guidelines/SKILL.md",
+  "sha": "47c72c607bdb5dd81bdea5de2b5e4f3992a5fd59",
+  "name": "brand-guidelines",
+  "distribution": "reviewed local adaptation; preserve upstream licenses and attribution",
+  "source_bytes": 2235,
+  "entrypoint_bytes": 1569,
+  "entrypoint_byte_reduction_pct": 29.8,
+  "original_sha256": "1120b3769e2985cefb3d25be981b1f914abeba57ae079b83c20c666c164fa9fe",
+  "optimized_sha256": "92d1db9db9e5d4c87d67909515c1e104d0db3f0554a8659f0cd12f15dd78c84e",
+  "resources": 1,
+  "status": "local adaptation; review before installation"
+}

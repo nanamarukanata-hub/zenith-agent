@@ -1,20 +1,20 @@
-# ZENITH learning journal
+# ZEYIN learning journal
 
 Use one project per trust boundary and one topic per preference or procedure.
 The project slug filters results in a shared plaintext SQLite file. Use separate
-private OS directories (ZENITH_LEARN_HOME) for separate users. Never log secrets.
-The default is ~/.zenith/learning. No background jobs or API keys required.
+private OS directories (ZEYIN_LEARN_HOME) for separate users. Never log secrets.
+The default is ~/.zeyin/learning. No background jobs or API keys required.
 
 ```sh
-zenith learn --project studio show mastering
-zenith learn --project studio find mastering --root ~/.agents/skills
-zenith learn --project studio find mastering --public
-zenith learn --project studio memory mastering "Deliver WAV first"
-zenith learn --project studio import-mem0 mastering export.json selected-id
-zenith learn --project studio curate mastering --days 90
-zenith learn --project studio fail mastering "Missing sample rate check"
-zenith learn --project studio pass mastering "Inspect header before export" --proof check.json --change "Read sample rate"
-zenith learn --project studio draft mastering
+zeyin learn --project studio show mastering
+zeyin learn --project studio find mastering --root ~/.agents/skills
+zeyin learn --project studio find mastering --public
+zeyin learn --project studio memory mastering "Deliver WAV first"
+zeyin learn --project studio import-mem0 mastering export.json selected-id
+zeyin learn --project studio curate mastering --days 90
+zeyin learn --project studio fail mastering "Missing sample rate check"
+zeyin learn --project studio pass mastering "Inspect header before export" --proof check.json --change "Read sample rate"
+zeyin learn --project studio draft mastering
 ```
 
 Check local experience before research. Public mode sends only the search term
@@ -42,22 +42,22 @@ Retain the private journal separately.
 ## Optional local providers (0.15.1)
 
 Install mem0ai==2.2.1 qdrant-client==1.20.1 tokenizers==0.22.2 onnxruntime numpy
-in a separate virtual environment. Set ZENITH_MEM0_PYTHON to its Python
-executable and ZENITH_RURI_MODEL to a trusted directory containing
+in a separate virtual environment. Set ZEYIN_MEM0_PYTHON to its Python
+executable and ZEYIN_RURI_MODEL to a trusted directory containing
 model_quantized.onnx and tokenizer.json (256-dimensional Japanese Ruri).
 The worker overrides the pinned SDK's embedding and generation factories
 inside its own process. It uses local Qdrant and infer=False. No hosted LLM.
 No BM25 or spaCy required. Keep the same model for an existing collection.
-ZENITH_MEM0_HOME defaults to ~/.zenith/mem0. Use a private local disk.
+ZEYIN_MEM0_HOME defaults to ~/.zeyin/mem0. Use a private local disk.
 Command arguments may be visible in shell history. Never pass secrets.
 Mem0 and the learning journal are separate. No automatic migration.
 
-    zenith mem0 --project studio add "Deliver 48 kHz WAV"
-    zenith mem0 --project studio search "delivery format"
-    zenith mem0 --project studio list
+    zeyin mem0 --project studio add "Deliver 48 kHz WAV"
+    zeyin mem0 --project studio search "delivery format"
+    zeyin mem0 --project studio list
 
 Install skills@1.11.0 locally with npm install --ignore-scripts and point
-ZENITH_SKILLS_MODULE at the absolute node_modules/skills/dist/index.mjs path.
+ZEYIN_SKILLS_MODULE at the absolute node_modules/skills/dist/index.mjs path.
 This is trusted executable code. Requires Node.js (tested with 24).
 The existing learn find --public route uses searchSkills plus GitHub on a
 local miss. Without this setting the original HTTP adapter remains available.

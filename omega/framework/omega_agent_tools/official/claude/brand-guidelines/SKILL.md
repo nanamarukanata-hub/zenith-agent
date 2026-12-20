@@ -4,7 +4,7 @@ description: Applies Anthropic's official brand colors and typography to any sor
 license: Complete terms in LICENSE.txt
 ---
 
-# brand-guidelines — Zenith Agent optimized upstream edition
+# brand-guidelines — ZEYIN Agent optimized upstream edition
 
 Modified from anthropics/skills at c82f95bc9d46711013adb11f692bcd915f559ce0, path `skills/brand-guidelines/SKILL.md`.
 Original author, metadata and license are retained; this is not a vendor release.
