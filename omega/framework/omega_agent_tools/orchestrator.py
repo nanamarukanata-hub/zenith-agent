@@ -451,6 +451,13 @@ def main(argv=None):
     if argv and argv[0] == "dashboard":
         from .terminal import main as dashboard_main
         return dashboard_main(argv[1:] + (["--json"] if json_requested else []))
+    if argv and argv[0] in ("mem0", "/mem0"):
+        worker = Path(__file__).with_name("mem0_worker.py")
+        python = os.environ.get("ZENITH_MEM0_PYTHON", sys.executable)
+        if not os.environ.get("ZENITH_RURI_MODEL"):
+            print("Set ZENITH_RURI_MODEL first. See LEARNING.md", file=sys.stderr)
+            return 2
+        return subprocess.run([python, "-I", str(worker), *argv[1:]]).returncode
     if argv and argv[0] in ("learn", "/learn"):
         from .learning import main as learn_main
         return learn_main(argv[1:])
@@ -486,6 +493,7 @@ def main(argv=None):
     sub.add_parser("doctor", help="Find installed executables; does not authenticate")
     sub.add_parser("dashboard", help="Human-readable local status; --json for automation")
     sub.add_parser("tui", help="Full-screen searchable command navigator")
+    sub.add_parser("mem0", help="Local Mem0 add, search and list with Ruri")
     sub.add_parser("learn", help="Find skills, review outcomes and draft reusable methods")
     sub.add_parser("recall", help="Private project and episode scoped evidence search")
     sub.add_parser("harness", help="ZENITH 7 task pack, review and checkpoint (alias z7)")

@@ -38,3 +38,29 @@ Inspect the latest candidate against the original source before relying on it.
 Run python -m unittest discover -s tests -p test_learning.py from omega/framework.
 Roll back by reverting the feature commit and reinstalling the previous package.
 Retain the private journal separately.
+
+## Optional local providers (0.15.1)
+
+Install mem0ai==2.2.1 qdrant-client==1.20.1 tokenizers==0.22.2 onnxruntime numpy
+in a separate virtual environment. Set ZENITH_MEM0_PYTHON to its Python
+executable and ZENITH_RURI_MODEL to a trusted directory containing
+model_quantized.onnx and tokenizer.json (256-dimensional Japanese Ruri).
+The worker overrides the pinned SDK's embedding and generation factories
+inside its own process. It uses local Qdrant and infer=False. No hosted LLM.
+No BM25 or spaCy required. Keep the same model for an existing collection.
+ZENITH_MEM0_HOME defaults to ~/.zenith/mem0. Use a private local disk.
+Command arguments may be visible in shell history. Never pass secrets.
+Mem0 and the learning journal are separate. No automatic migration.
+
+    zenith mem0 --project studio add "Deliver 48 kHz WAV"
+    zenith mem0 --project studio search "delivery format"
+    zenith mem0 --project studio list
+
+Install skills@1.11.0 locally with npm install --ignore-scripts and point
+ZENITH_SKILLS_MODULE at the absolute node_modules/skills/dist/index.mjs path.
+This is trusted executable code. Requires Node.js (tested with 24).
+The existing learn find --public route uses searchSkills plus GitHub on a
+local miss. Without this setting the original HTTP adapter remains available.
+Muse can load the upstream find-skills SKILL.md and MIT license separately
+from vercel-labs/skills at 97dc068369c333513f644050f39315cb745d73d4.
+Unset the environment variables to disconnect the providers.

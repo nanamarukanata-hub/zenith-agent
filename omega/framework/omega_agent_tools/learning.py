@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import time
 from pathlib import Path
 from urllib.parse import urlencode
@@ -43,12 +44,26 @@ def discover(query, roots, public=False):
         ("github", "https://api.github.com/search/repositories?"),
     ]:
         try:
+            if name == "skills" and os.environ.get("ZENITH_SKILLS_MODULE"):
+                # Pass a trusted, pinned module path and an untrusted query as separate arguments.
+                script = """
+                import {pathToFileURL} from 'node:url';
+                const api = await import(pathToFileURL(process.argv[1]).href);
+                const data = await api.searchSkills(process.argv[2], {limit: 5});
+                console.log(JSON.stringify(data.skills.map(item => item.source)));
+                """
+                output = subprocess.run(
+                    ["node", "--input-type=module", "-e", script, "--",
+                     os.environ["ZENITH_SKILLS_MODULE"], query],
+                    capture_output=True, check=True, timeout=20)
+                links[name] = json.loads(output.stdout)
+                continue
             params = {"q": query, "limit" if name == "skills" else "per_page": 5}
             with urlopen(url + urlencode(params), timeout=8) as response:
                 data = json.loads(response.read(512000))
             rows = data["skills" if name == "skills" else "items"]
             links[name] = [row["id" if name == "skills" else "full_name"] for row in rows[:5]]
-        except (ValueError, OSError, KeyError, TypeError) as error:
+        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
             links[name] = {"unavailable": type(error).__name__}
     return {"local": [], "untrusted_candidates": links}
 
