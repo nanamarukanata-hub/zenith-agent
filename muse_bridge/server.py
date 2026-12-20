@@ -32,6 +32,11 @@ Tools (see TOOLS for schemas):
   muse_list_sessions, muse_get_session, muse_run_tests,
   muse_get_diff, muse_approve, muse_complete_task (Muse-side CLI
   also uses this via the same JSON-RPC path).
+- muse_fs_list, muse_fs_read, muse_fs_search, muse_fs_write,
+  muse_fs_edit, muse_exec: direct file and shell access on the Muse
+  VM. These are relayed over the ResidentChannel to the VM-side fs
+  agent (``muse_bridge/vm_fs_agent.py``), which executes them and
+  returns the results; the bridge itself never touches VM files.
 
 Execution model: ``muse_send_instruction`` with an auto-classified
 instruction runs the bounded action immediately (test run or git
@@ -77,13 +82,25 @@ TOOLS = [
     {"name": "muse_agent_status", "description": "Read-only status for the cookie-free resident Muse courier connection. Connection presence is estimated from actual authenticated courier requests, not a guarantee of VM availability.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "muse_gpt_status", "description": "Read-only readiness of Muse-to-GPT OpenAI Responses API connector; does not reveal keys or prove API billing.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "muse_complete_task", "description": "Muse-side completion: attach a result, diff and test results to a task and mark it done (or failed). Used by Muse after executing an awaiting_muse instruction.", "inputSchema": {"type": "object", "properties": {"task_id": {"type": "string"}, "result": {"type": "string"}, "diff": {"type": "string"}, "test_results": {"type": "string"}, "failed": {"type": "boolean"}}, "required": ["task_id", "result"]}},
+    {"name": "muse_fs_list", "description": "List a directory on the Muse VM via the resident fs agent. Paths may be absolute, ~-relative, or relative to ~/workspace.", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}},
+    {"name": "muse_fs_read", "description": "Read a UTF-8 text file on the Muse VM (line window: offset/limit, defaults 1/400). Non-UTF-8 files come back base64-encoded.", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["path"]}},
+    {"name": "muse_fs_search", "description": "Search file contents on the Muse VM (ripgrep or grep regex), optionally under a path. Returns up to 100 matches.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "path": {"type": "string"}}, "required": ["query"]}},
+    {"name": "muse_fs_write", "description": "Create or overwrite a text file on the Muse VM via the resident fs agent (atomic write, max 128KB).", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}},
+    {"name": "muse_fs_edit", "description": "Edit a text file on the Muse VM: replace old_text with new_text; old_text must occur exactly once.", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "old_text": {"type": "string"}, "new_text": {"type": "string"}}, "required": ["path", "old_text", "new_text"]}},
+    {"name": "muse_exec", "description": "Run a shell command on the Muse VM via /bin/bash -c (non-interactive), cwd defaults to ~/workspace. Returns returncode and capped stdout/stderr. Timeout defaults to 60s, max 300s.", "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}, "cwd": {"type": "string"}, "timeout_seconds": {"type": "integer"}}, "required": ["command"]}},
 ]
 
 # ChatGPT treats tools without readOnlyHint as writes (confirmation
 # required); read-only tools are marked so they can run without it.
 _READ_ONLY_TOOLS = {"muse_get_status", "muse_get_result", "muse_list_sessions",
                     "muse_get_session", "muse_get_diff", "muse_remote_status",
-                    "muse_remote_threads", "muse_agent_status", "muse_gpt_status"}
+                    "muse_remote_threads", "muse_agent_status", "muse_gpt_status",
+                    "muse_fs_list", "muse_fs_read", "muse_fs_search"}
+
+# MCP file/shell tools -> ResidentChannel fs RPC op names.
+_FS_OPS = {"muse_fs_list": "list", "muse_fs_read": "read",
+           "muse_fs_search": "search", "muse_fs_write": "write",
+           "muse_fs_edit": "edit", "muse_exec": "exec"}
 for _tool in TOOLS:
     _tool["annotations"] = {"readOnlyHint": _tool["name"] in _READ_ONLY_TOOLS}
 
@@ -91,11 +108,11 @@ for _tool in TOOLS:
 # whole text is self-contained for ChatGPT's plugin instructions).
 INSTRUCTIONS = (
     "Muse Bridge: send_instruction queues work; approve authorizes changes. "
-    "pair_begin pairs the personal Muse VM once for resident HTTPS; "
-    "agent_status checks last contact; gpt_status checks GPT API readiness. "
-    "get_status and get_result read task outputs. remote_status and "
-    "remote_threads use optional muse-cli cookie auth; they are not local "
-    "work-order sessions. Muse replies do not prove code changes."
+    "pair_begin pairs the Muse VM resident agent; agent_status checks last "
+    "contact. fs_list, fs_read and fs_search read files on the VM; "
+    "fs_write and fs_edit modify them; exec runs shell commands on the VM. "
+    "get_status and get_result read task outputs. Muse replies do not "
+    "prove code changes."
 )
 
 
@@ -127,6 +144,16 @@ class Bridge:
             return self.channel.begin_pair(args.get("label", "muse-vm"))
         if name == "muse_agent_status":
             return self.channel.status() if self.channel else {"error": "resident channel disabled"}
+        if name in _FS_OPS:
+            if self.channel is None:
+                return {"error": "resident channel requires configured OAuth"}
+            timeout = 60
+            if name == "muse_exec":
+                requested = args.get("timeout_seconds")
+                if type(requested) is not int or requested < 1:
+                    requested = 60
+                timeout = min(requested, 300) + 30  # requested run time + grace
+            return self.channel.fs_submit(_FS_OPS[name], args, timeout)
         if name == "muse_gpt_status":
             return {"mode": "openai_responses_api", "configured": gpt_connector.ready(),
                     "paired_agent_required": True, "model": os.environ.get("MUSE_GPT_MODEL") or gpt_connector.DEFAULT_MODEL,
@@ -346,12 +373,12 @@ def make_handler(bridge: Bridge, token: str | None, oauth=None, channel: Residen
             length = int(self.headers.get("Content-Length") or 0)
             return self.rfile.read(length) if length else b""
 
-        def _read_limited_json(self) -> dict | None:
+        def _read_limited_json(self, max_bytes: int = 50000) -> dict | None:
             try:
                 count = int(self.headers.get("Content-Length") or "0")
             except ValueError:
                 return None
-            if not 2 <= count <= 50000:
+            if not 2 <= count <= max_bytes:
                 return None
             try:
                 payload = json.loads(self.rfile.read(count))
@@ -379,6 +406,24 @@ def make_handler(bridge: Bridge, token: str | None, oauth=None, channel: Residen
                 try:
                     wait = int((parse_qs(parsed.query).get("wait") or ["0"])[0])
                     item = channel.next_task(wait)
+                except ValueError:
+                    self._send_json(400, {"error": "invalid wait"})
+                    return
+                if item is None:
+                    self.send_response(204)
+                    self.send_header("Content-Length", "0")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                else:
+                    self._send_json(200, item, {"Cache-Control": "no-store"})
+                return
+            if path == "/agent/fs_next":
+                if not self._resident_authorized():
+                    self._send_json(401, {"error": "unauthorized"})
+                    return
+                try:
+                    wait = int((parse_qs(parsed.query).get("wait") or ["0"])[0])
+                    item = channel.fs_next(wait)
                 except ValueError:
                     self._send_json(400, {"error": "invalid wait"})
                     return
@@ -455,6 +500,20 @@ def make_handler(bridge: Bridge, token: str | None, oauth=None, channel: Residen
                                              body.get("failed", False), body.get("diff"),
                                              body.get("test_results"))
                 self._send_json(400 if "error" in completed else 200, completed,
+                                {"Cache-Control": "no-store"})
+                return
+            if path == "/agent/fs_result":
+                if not self._resident_authorized():
+                    self._send_json(401, {"error": "unauthorized"})
+                    return
+                # fs results are capped near 60000 JSON chars by the agent,
+                # which needs a larger body limit than the task routes.
+                body = self._read_limited_json(512_000)
+                if body is None:
+                    self._send_json(400, {"error": "invalid JSON"})
+                    return
+                delivered = channel.fs_complete(body.get("request_id"), body.get("result"))
+                self._send_json(400 if "error" in delivered else 200, delivered,
                                 {"Cache-Control": "no-store"})
                 return
             if oauth is None:
