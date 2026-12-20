@@ -28,6 +28,8 @@ MAX_RESULT = 16000
 MAX_DIFF = 16000
 MAX_TEST_RESULTS = 12000
 MAX_READ_WAIT = 25
+MAX_FS_RESULT = 65536  # chars of JSON; the agent caps payloads below this
+FS_OPS = frozenset({"list", "read", "search", "write", "edit", "exec"})
 _ALLOWED_ID = re.compile(r"^[0-9a-f]{16}$")
 _ALLOWED_NAME = re.compile(r"^[a-zA-Z0-9_-]{1,48}$")
 
@@ -57,6 +59,8 @@ class ResidentChannel:
         self._pending_pair: tuple[bytes, float] | None = None
         self._last_seen = 0.0
         self._last_client = None
+        self._fs_queue: list[dict] = []
+        self._fs_inflight: dict[str, dict] = {}
 
     def begin_pair(self, label: str = "muse-vm") -> dict:
         if not isinstance(label, str) or not _ALLOWED_NAME.fullmatch(label):
@@ -209,3 +213,65 @@ class ResidentChannel:
             self._mark_seen()
             return {"task_id": task_id, "status": "failed" if failed else "done",
                     "note": "Muse-reported result; inspect evidence independently."}
+
+    # -- filesystem / shell RPC -------------------------------------------
+    # The bridge never touches VM files itself. A tool call registers a
+    # pending request here; the VM-side fs agent claims it by long-poll
+    # (fs_next, FIFO), executes it locally and posts the result back
+    # (fs_complete), which wakes the blocked caller. A claimed request
+    # whose agent dies simply leaves the caller to time out.
+
+    def fs_submit(self, op: Any, args: Any, timeout: float = 60) -> dict:
+        if op not in FS_OPS:
+            return {"error": f"unknown fs op: {op!r}"}
+        if not isinstance(args, dict):
+            return {"error": "fs args must be an object"}
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) \
+                or not 1 <= timeout <= 360:
+            return {"error": "invalid fs timeout"}
+        request_id = secrets.token_hex(8)
+        entry = {"request_id": request_id, "op": op, "args": args,
+                 "event": threading.Event(), "result": None}
+        with self._lock:
+            self._fs_queue.append(entry)
+            self._fs_inflight[request_id] = entry
+        if entry["event"].wait(timeout):
+            return entry["result"]
+        with self._lock:
+            self._fs_inflight.pop(request_id, None)
+            if entry in self._fs_queue:
+                self._fs_queue.remove(entry)
+        return {"error": f"resident fs agent did not respond within {timeout:g} seconds"}
+
+    def fs_next(self, wait_seconds: int = 0) -> dict | None:
+        if type(wait_seconds) is not int or not 0 <= wait_seconds <= MAX_READ_WAIT:
+            raise ValueError("invalid wait_seconds")
+        deadline = time.monotonic() + wait_seconds
+        with self._lock:
+            self._mark_seen()
+        while True:
+            with self._lock:
+                if self._fs_queue:
+                    entry = self._fs_queue.pop(0)
+                    return {"request_id": entry["request_id"], "op": entry["op"],
+                            "args": entry["args"]}
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            time.sleep(min(0.25, remaining))
+
+    def fs_complete(self, request_id: Any, result: Any) -> dict:
+        if not isinstance(request_id, str) or not _ALLOWED_ID.fullmatch(request_id):
+            return {"error": "invalid request_id"}
+        if not isinstance(result, dict):
+            return {"error": "result must be an object"}
+        with self._lock:
+            self._mark_seen()
+            entry = self._fs_inflight.pop(request_id, None)
+            if entry is None:
+                return {"error": "unknown or expired request_id"}
+            if len(json.dumps(result, ensure_ascii=False)) > MAX_FS_RESULT:
+                result = {"ok": False, "error": "result too large"}
+            entry["result"] = result
+            entry["event"].set()
+            return {"request_id": request_id, "status": "delivered"}
