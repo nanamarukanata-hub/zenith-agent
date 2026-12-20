@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omega-agent-tools"
-version = "0.14.0"
+version = "0.15.0"
 description = "Unified agent CLI with independently implemented tools and pinned official Agent Skills adaptations."
 readme = "README.md"
 requires-python = ">=3.10"
