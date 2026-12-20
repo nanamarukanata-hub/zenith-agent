@@ -36,7 +36,6 @@ the Secure MCP Tunnel path documented in docs/MUSE-CHATGPT-BRIDGE.md).
 from __future__ import annotations
 
 import hashlib
-import hmac
 import json
 import os
 import secrets
@@ -139,10 +138,15 @@ class OAuthServer:
                 "response_types": ["code"], "token_endpoint_auth_method": "none"}
 
     # -- authorization ------------------------------------------------------
-    def authorize(self, params: dict, approval_key: str) -> tuple[str | None, str | None]:
-        """Validate an approval and issue a redirect URL, or (None, error)."""
-        if not hmac.compare_digest(approval_key or "", self.approval_key):
-            return None, "invalid_approval_key"
+    def authorize(self, params: dict, approval_key: str = "") -> tuple[str | None, str | None]:
+        """Issue a redirect URL for an approved request, or (None, error).
+
+        Owner decision 2026-12-20: the browser approval-key gate was
+        removed; clicking Allow on the form is the whole approval. The
+        configured key is NOT deleted: it remains the root secret from
+        which ResidentChannel derives its signing key, so it must stay
+        set in the server environment.
+        """
         client_id = params.get("client_id", "")
         client = self._state["clients"].get(client_id)
         if client is None:
