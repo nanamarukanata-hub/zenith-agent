@@ -1,0 +1,20 @@
+description: ZENITH local retrieval
+prompts: ['{{question}}']
+providers: ['file://provider.py']
+tests:
+  - vars: {question: '歌声の歯擦音を抑える', episode: 0}
+    assert: [{type: regex, value: '^A1'}]
+  - vars: {question: '録音のモニター遅延を減らす', episode: 0}
+    assert: [{type: regex, value: '^A2'}]
+  - vars: {question: '封筒の差出人', episode: 3}
+    assert:
+      - {type: regex, value: '^C1'}
+      - {type: not-regex, value: 'I1|C2|S1'}
+  - vars: {question: '駅のロッカー', episode: 4}
+    assert:
+      - {type: regex, value: '^S1'}
+      - {type: not-regex, value: 'I1|C2'}
+  - vars: {question: 'Python venv', episode: 0}
+    assert: [{type: regex, value: '^P1'}]
+  - vars: {question: 'git diff', episode: 0}
+    assert: [{type: regex, value: '^P2'}]
