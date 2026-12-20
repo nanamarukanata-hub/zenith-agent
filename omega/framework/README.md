@@ -1,4 +1,4 @@
-# ZENITH Agent (0.10.0)
+# ZENITH Agent (0.11.0)
 
 An independently installable Python toolkit maintained in PROJECT OMEGA for offline
 validation, dependency ordering and reproducible exports of Agent Skills-style bundles.
@@ -8,6 +8,39 @@ It does not require the Hermes runtime, an LLM account or API credentials.
 
 From a checkout of this repository: `python -m pip install ./omega/framework`.
 Python 3.10+ is required. This is a source install; no PyPI release is claimed.
+
+## 外部APIだけで使う（0.11.0）
+
+Claude、Codex、Antigravity のインストールやログインは不要です。
+OpenAI 互換の Chat Completions に対応した接続先と、そのサービスのモデル ID を指定します。
+下の PowerShell 例ではキーを履歴に直接書かず、現在のセッションの環境変数に設定します。
+
+```powershell
+$env:ZENITH_BASE_URL = "https://api.example.com/v1"
+$env:ZENITH_MODEL = "your-model-id"
+$env:ZENITH_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "API key" -AsSecureString)).Password
+zenith run "接続を確認して短く返答" --allow-billable
+zenith /novel "雨の博多駅を舞台に冒頭を書いて" --allow-billable --execute
+zenith /design "幅80列の端末向けにレイアウトを提案して" --allow-billable --execute
+zenith /code "テストの構成を調べて" --share-workspace --allow-billable --execute
+```
+
+Replace the example URL and model. Use a dedicated key for the chosen host.
+Clear it with `Remove-Item Env:ZENITH_API_KEY` before changing hosts.
+For a local server in a fresh Bash session, use its actual port and model ID.
+
+```bash
+export ZENITH_BASE_URL=http://127.0.0.1:1234/v1
+export ZENITH_MODEL=your-local-model
+zenith api "こんにちは" --execute
+zenith /ultrareview "この設計をレビュー" --execute
+zenith workflow "READMEの誤字を修正" --cwd . --share-workspace --allow-edits --session-dir ../zenith-session-01 --execute
+```
+
+- The base may end in `/chat/completions`. Remote requests require HTTPS, a bearer key and `--allow-billable`. Loopback HTTP permits a missing key. Check costs even for local gateways that forward requests. No probes, redirects, retries or automatic failover. The key is an environment variable, visible to child processes.
+- `--provider` overrides `ZENITH_PROVIDER`, which overrides automatic `custom` selection from `ZENITH_BASE_URL`. For built-ins, use their own key variable (e.g. `GROQ_API_KEY` for `groq`). `--model` overrides `ZENITH_MODEL`. With no API selection, native routing remains available. Explicit native agents and native commands still require their own installations.
+- Without `--execute` commands preview the plan. Text-only runs omit tool definitions. API council, `/swarm` and `/ultrareview` combine perspectives in one model response, without independent reviewers. Use `--share-workspace` only in a trusted directory. Tool use requires function calling support. API workflow uses one bounded tool session with self-review. Editing requires the three permissions/paths shown above and a new journal outside the workspace.
+- `agent`, `/code`, `research`, `interview` and `btw` share the provider selection. Existing sharing rules still apply. Web search in `/deepresearch` separately requires Tavily. Native OAuth, sessions and vendor-only features remain native.
 
 ## Zenith command center
 

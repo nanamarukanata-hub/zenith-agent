@@ -64,7 +64,7 @@ class TuiTests(unittest.TestCase):
     def test_pty_filter_escape_restore(self):
         import pty,select,time
         master,slave=pty.openpty()
-        env=dict(os.environ,TERM="xterm-256color",PYTHONUTF8="1")
+        env=dict(os.environ,TERM="xterm-256color",PYTHONUTF8="1",COLUMNS="100",LINES="26")
         proc=subprocess.Popen([sys.executable,"-c","from omega_agent_tools.orchestrator import main; raise SystemExit(main())","tui","--plain"],
                               stdin=slave,stdout=slave,stderr=slave,env=env,close_fds=True)
         os.close(slave)
@@ -83,9 +83,12 @@ class TuiTests(unittest.TestCase):
             until(b"Find: /_")
             os.write(master,b"ultrarebiw")
             until(b"Find: /ultrarebiw_")
-            os.write(master,b"\x1b");time.sleep(0.2);os.write(master,b"\x1b")
-            proc.wait(timeout=6)
+            data=b""
+            os.write(master,b"\x1b")
+            until(b"Find: /_")
+            os.write(master,b"\x1b")
             until(b"\x1b[?1049l")
+            proc.wait(timeout=6)
             self.assertEqual(proc.returncode,0)
         finally:
             if proc.poll() is None:proc.kill();proc.wait()

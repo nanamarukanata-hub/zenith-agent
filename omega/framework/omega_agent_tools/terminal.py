@@ -60,7 +60,7 @@ def dashboard(data, width=80, color=False):
         configured=api.get("credential_configured")
         if api["policy"]=="local":
             label="LOCAL (unchecked)"
-        elif configured and api.get("account_id_configured",True):
+        elif configured and api.get("account_id_configured",True) and api.get("base_configured", True):
             label="KEY SET"
         else:label="SETUP NEEDED"
         line=f"  {name:<12} {label}"

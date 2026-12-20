@@ -121,7 +121,7 @@ def render(state,rows,data,width,height,color=False):
         detail += [("API credentials (presence):","1")]
         for name,d in data.get("apis",{}).items():
             if d["policy"]=="local":label="local / unchecked"
-            elif d.get("credential_configured") and d.get("account_id_configured",True):label="set / unchecked"
+            elif d.get("credential_configured") and d.get("account_id_configured",True) and d.get("base_configured",True):label="set / unchecked"
             else:label="setup needed"
             detail.append((name+": "+label,"0"))
         start=max(0,min(selected-available+1,len(matches)-available))

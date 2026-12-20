@@ -1,5 +1,14 @@
 # Zenith Agent changelog
 
+## 0.11.0 — 2026-12-20
+
+- Direct Chat Completions routing, configurable base, model and dedicated bearer key.
+  Text-only requests skip workspace schemas. Tool sessions reuse their schemas and
+  avoid duplicate history serialization for byte accounting. Single-model council
+  and workflow disclose their scope. Explicit native commands retain their routing.
+- Accept CRLF in managed Markdown, preserve fixture bytes on Windows and synchronize
+  pseudo-terminal tests on frames instead of wall-clock sleeps.
+
 ## 0.10.0 — 2026-12-19
 
 - Fullscreen keyboard-driven TUI with searchable commands, readiness, responsive

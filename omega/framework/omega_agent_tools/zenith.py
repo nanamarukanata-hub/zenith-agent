@@ -137,14 +137,14 @@ def main(argv):
     pr=sub.add_parser("profiles");pr.add_argument("name",nargs="?",choices=tuple(profiles.PROFILES))
     co=sub.add_parser("context");co.add_argument("task");co.add_argument("--file",type=Path,action="append",required=True);co.add_argument("--budget",type=int,default=8000);co.add_argument("--include-text",action="store_true")
     ag=sub.add_parser("agent",help="Independent API-based workspace tool loop")
-    ag.add_argument("task");ag.add_argument("--provider",choices=tuple(providers.PROVIDERS),default="openrouter");ag.add_argument("--model");ag.add_argument("--allow-billable",action="store_true")
+    ag.add_argument("task");ag.add_argument("--provider",choices=tuple(providers.PROVIDERS));ag.add_argument("--model");ag.add_argument("--allow-billable",action="store_true")
     ag.add_argument("--cwd",type=Path,default=Path.cwd());ag.add_argument("--execute",action="store_true");ag.add_argument("--share-workspace",action="store_true");ag.add_argument("--allow-edits",action="store_true")
     ag.add_argument("--hooks",type=Path,help="Explicit reviewed declarative workspace hook file")
     ag.add_argument("--max-rounds",type=int,default=6);ag.add_argument("--session-dir",type=Path);ag.add_argument("--resume-dir",type=Path);ag.add_argument("--profile",choices=tuple(profiles.PROFILES),default="reasoning")
     ag.add_argument("--max-output-tokens",type=int,default=2048);ag.add_argument("--token-stop",type=int);ag.add_argument("--context-bytes",type=int,default=120000)
     re=sub.add_parser("research",help="Source collection and grounded synthesis")
     re.add_argument("task");re.add_argument("--source-file",action="append",type=Path,default=[]);re.add_argument("--web-search",action="store_true")
-    re.add_argument("--provider",choices=tuple(providers.PROVIDERS),default="openrouter");re.add_argument("--model");re.add_argument("--allow-billable",action="store_true")
+    re.add_argument("--provider",choices=tuple(providers.PROVIDERS));re.add_argument("--model");re.add_argument("--allow-billable",action="store_true")
     re.add_argument("--execute",action="store_true");re.add_argument("--share-sources",action="store_true");re.add_argument("--verify",action="store_true")
     re.add_argument("--track",action="append",default=[]);re.add_argument("--plan-tracks",type=int,default=0);re.add_argument("--extract",action="store_true")
     re.add_argument("--review-provider",choices=tuple(providers.PROVIDERS));re.add_argument("--review-model");re.add_argument("--allow-cross-provider",action="store_true")
@@ -157,8 +157,8 @@ def main(argv):
     gf=gs.add_parser("finish");gf.add_argument("path",type=Path);gf.add_argument("--apply",action="store_true")
     for action in ("pause","resume","cancel"):
         change=gs.add_parser(action);change.add_argument("path",type=Path);change.add_argument("--apply",action="store_true")
-    it=sub.add_parser("interview");it.add_argument("task");it.add_argument("--answer",action="append",default=[]);it.add_argument("--provider",choices=tuple(providers.PROVIDERS),default="openrouter");it.add_argument("--model");it.add_argument("--allow-billable",action="store_true");it.add_argument("--execute",action="store_true")
-    bt=sub.add_parser("btw");bt.add_argument("directory",type=Path);bt.add_argument("question");bt.add_argument("--provider",choices=tuple(providers.PROVIDERS),default="openrouter");bt.add_argument("--model");bt.add_argument("--allow-billable",action="store_true");bt.add_argument("--execute",action="store_true");bt.add_argument("--share-session",action="store_true")
+    it=sub.add_parser("interview");it.add_argument("task");it.add_argument("--answer",action="append",default=[]);it.add_argument("--provider",choices=tuple(providers.PROVIDERS));it.add_argument("--model");it.add_argument("--allow-billable",action="store_true");it.add_argument("--execute",action="store_true")
+    bt=sub.add_parser("btw");bt.add_argument("directory",type=Path);bt.add_argument("question");bt.add_argument("--provider",choices=tuple(providers.PROVIDERS));bt.add_argument("--model");bt.add_argument("--allow-billable",action="store_true");bt.add_argument("--execute",action="store_true");bt.add_argument("--share-session",action="store_true")
     se=sub.add_parser("session");ses=se.add_subparsers(dest="op",required=True)
     for op in ("show","rollback","diff","undo","redo","context","list","fork","export"):
         q=ses.add_parser(op);q.add_argument("directory",type=Path)
@@ -171,6 +171,8 @@ def main(argv):
     sy=sub.add_parser("sync");sy.add_argument("folder",type=Path);sy.add_argument("--db",type=Path,default=DEFAULT_DB);sy.add_argument("--apply",action="store_true")
     args=p.parse_args(argv)
     try:
+        if args.action in {"agent","research","interview","btw"}:
+            args.provider = args.provider or providers.configured() or "openrouter"
         if args.action=="slash":show({"commands":SLASH,"aliases":ALIASES});return 0
         if args.action=="profiles":
             show(profiles.get_profile(args.name) if args.name else {k:v[0] for k,v in profiles.PROFILES.items()});return 0

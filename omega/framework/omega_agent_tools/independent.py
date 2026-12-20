@@ -107,16 +107,10 @@ def tools(editable=False,active=False):
     return result
 
 def complete(provider,model,messages,toolset,allow_billable=False,timeout=120,max_tokens=2048,opener=None):
-    model=providers.model_for(provider,model,allow_billable);spec=providers.PROVIDERS[provider]
-    token=os.environ.get(spec.key_env) if spec.key_env else None
-    if spec.policy!="local" and not token:raise AgentError(f"Set {spec.key_env}")
-    headers={"Content-Type":"application/json"}
-    if token:headers["Authorization"]="Bearer "+token
+    model=providers.model_for(provider,model,allow_billable)
     payload={"model":model,"messages":messages,"max_tokens":max_tokens,"stream":False}
     if toolset:payload["tools"]=toolset
-    data=json.dumps(payload,ensure_ascii=False).encode()
-    if len(data)>240000:raise AgentError("Request context limit exceeded")
-    request=urllib.request.Request(providers.endpoint(provider),data,headers,method="POST")
+    request=providers.request_for(provider,payload)
     opener=opener or urllib.request.build_opener(providers._NoRedirect(),urllib.request.ProxyHandler({}))
     try:
         with opener.open(request,timeout=timeout) as r:body=r.read(1024*1024+1)
@@ -129,16 +123,17 @@ def complete(provider,model,messages,toolset,allow_billable=False,timeout=120,ma
         if isinstance(usage,dict):msg={**msg,"_zenith_usage":usage}
         return msg
     except urllib.error.HTTPError as e:raise AgentError(f"Provider HTTP {e.code}; no retry") from None
-    except (OSError,KeyError,IndexError,TypeError,json.JSONDecodeError):raise AgentError("Provider request failed or unsupported result; no retry") from None
+    except (OSError,KeyError,IndexError,TypeError,AttributeError,UnicodeError,json.JSONDecodeError):raise AgentError("Provider request failed or unsupported result; no retry") from None
 
 def _message_bytes(messages):
     return len(json.dumps(messages,ensure_ascii=False).encode())
 
-def _compact(messages,budget=120000):
+def _compact(messages,budget=120000,*,original_bytes=None):
     # Preserve system/task and complete latest tool-call batch; never split
     # tool-call IDs. Only truncate tool result contents (untrusted reference data).
     if not 16000<=budget<=120000:raise AgentError("Context byte budget must be 16000–120000")
-    if _message_bytes(messages)<=budget:return messages
+    if original_bytes is None:original_bytes=_message_bytes(messages)
+    if original_bytes<=budget:return messages
     index=max((i for i,m in enumerate(messages) if m["role"]=="assistant" and m.get("tool_calls")),default=2)
     packed=[dict(m) for m in messages[:2]]+[{"role":"user","content":"Earlier tool results omitted by context budget. Reread files; do not assume old content."}]+[dict(m) for m in messages[index:]]
     if _message_bytes(packed)<=budget:return packed
@@ -192,12 +187,14 @@ def run(workspace,provider,model,task,*,allow_billable=False,max_rounds=6,reques
         finally:
             if os.path.exists(tmp):os.unlink(tmp)
     save({"status":"running","events":events})
+    toolset = tools(workspace.editable, bool(workspace.active_skill))
     try:
         for iteration in range(max_rounds):
-            packed=_compact(history,context_bytes)
-            context_trace.append({"uncompacted_bytes":_message_bytes(history),"sent_message_bytes":_message_bytes(packed)})
+            size = _message_bytes(history)
+            packed = _compact(history, context_bytes, original_bytes=size)
+            context_trace.append({"uncompacted_bytes":size,"sent_message_bytes":size if packed is history else _message_bytes(packed)})
             output_cap=min(max_output_tokens,max(1,token_stop-usage["total_tokens"])) if token_stop is not None else max_output_tokens
-            msg=request(provider,model,packed,tools(workspace.editable,bool(workspace.active_skill)),allow_billable=allow_billable,max_tokens=output_cap)
+            msg=request(provider,model,packed,toolset,allow_billable=allow_billable,max_tokens=output_cap)
             usage["responses"]+=1
             measured=msg.get("_zenith_usage")
             if isinstance(measured,dict) and all(type(measured.get(k)) is int and measured[k]>=0 for k in ("prompt_tokens","completion_tokens","total_tokens")):
