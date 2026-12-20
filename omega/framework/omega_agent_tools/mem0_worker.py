@@ -36,7 +36,7 @@ class Ruri:
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="zenith mem0")
+    parser = argparse.ArgumentParser(prog="zeyin mem0")
     parser.add_argument("--project", required=True)
     parser.add_argument("action", choices=["add", "search", "list"])
     parser.add_argument("text", nargs="?")
@@ -47,8 +47,8 @@ def main():
         parser.error("Missing text")
     os.umask(0o077)
     os.environ["MEM0_TELEMETRY"] = "false"
-    model = Path(os.environ["ZENITH_RURI_MODEL"])
-    root = Path(os.environ.get("ZENITH_MEM0_HOME", Path.home() / ".zenith" / "mem0"))
+    model = Path(os.environ["ZEYIN_RURI_MODEL"])
+    root = Path(os.environ.get("ZEYIN_MEM0_HOME", Path.home() / ".zeyin" / "mem0"))
     folder = root / args.project
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.environ["MEM0_DIR"] = str(folder)
@@ -65,7 +65,7 @@ def main():
     memory = Memory.from_config({
         "history_db_path": str(folder / "history.sqlite"),
         "vector_store": {"provider": "qdrant", "config": {
-            "path": str(folder / "vectors"), "collection_name": "zenith",
+            "path": str(folder / "vectors"), "collection_name": "zeyin",
             "embedding_model_dims": 256, "on_disk": True}},
     })
     scope = {"user_id": args.project}

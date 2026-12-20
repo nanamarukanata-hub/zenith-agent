@@ -3,7 +3,9 @@
 import argparse, json, os, re, sqlite3, sys, unicodedata
 from pathlib import Path
 
-DEFAULT = Path.home() / ".zenith" / "recall.sqlite3"
+DEFAULT = Path.home() / ".zeyin" / "recall.sqlite3"
+if not DEFAULT.exists() and (Path.home() / ".zenith" / "recall.sqlite3").exists():
+    DEFAULT = Path.home() / ".zenith" / "recall.sqlite3"
 KINDS = ("canon", "save", "if", "reference")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS evidence(
@@ -162,7 +164,7 @@ def search(db, project, question, through, kinds, limit=5, encoder=None):
 
 
 def main(argv):
-    p = argparse.ArgumentParser(prog="zenith recall")
+    p = argparse.ArgumentParser(prog="zeyin recall")
     p.add_argument("action", choices=["index", "search"])
     p.add_argument("value", help="JSON file for index, query for search")
     p.add_argument("--project", required=True)

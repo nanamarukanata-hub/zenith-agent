@@ -1,1 +1,1 @@
-"""ZENITH 7 portable task harness."""
+"""ZEYIN 7 portable task harness."""

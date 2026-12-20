@@ -441,9 +441,15 @@ def main(argv=None):
     # --json opt-in is consumed only before the command, never a native arg.
     json_requested = bool(argv and argv[0] == "--json")
     if json_requested: argv = argv[1:]
+    if argv and argv[0] in ("workspace","/workspace"):
+        from .workspace import main as workspace_main
+        return workspace_main(argv[1:])
+    if argv and argv[0].lstrip("/") in {"team", "team-status", "worktree", "autodev", "studio", "team-research"}:
+        from .team import main as team_main
+        return team_main(argv)
     if argv == ["--version"]:
         from . import __version__
-        print(f"Zenith Agent {__version__}")
+        print(f"ZEYIN Agent {__version__}")
         return 0
     if argv == ["doctor"]:
         print(json.dumps(doctor(), indent=2, ensure_ascii=False))
@@ -456,9 +462,9 @@ def main(argv=None):
         return contra_main(argv[1:])
     if argv and argv[0] in ("mem0", "/mem0"):
         worker = Path(__file__).with_name("mem0_worker.py")
-        python = os.environ.get("ZENITH_MEM0_PYTHON", sys.executable)
-        if not os.environ.get("ZENITH_RURI_MODEL"):
-            print("Set ZENITH_RURI_MODEL first. See LEARNING.md", file=sys.stderr)
+        python = os.environ.get("ZEYIN_MEM0_PYTHON", sys.executable)
+        if not os.environ.get("ZEYIN_RURI_MODEL"):
+            print("Set ZEYIN_RURI_MODEL first. See LEARNING.md", file=sys.stderr)
             return 2
         return subprocess.run([python, "-I", str(worker), *argv[1:]]).returncode
     if argv and argv[0] in ("learn", "/learn"):
@@ -470,39 +476,42 @@ def main(argv=None):
     if argv and argv[0] in ("harness", "/harness", "z7", "/z7"):
         from .harness.z7 import main as harness_main
         return harness_main(argv[1:])
-    from .zenith import ACTIONS as ZENITH_ACTIONS, main as zenith_main, slash_command
+    from .zeyin import ACTIONS as ZEYIN_ACTIONS, main as zeyin_main, slash_command
     slash_council = False
     if argv and argv[0].startswith("/"):
         try:
             argv=slash_command(argv)
             slash_council = argv[0] == "council"
         except ValueError as exc:
-            print(f"zenith: {exc}",file=sys.stderr);return 2
+            print(f"zeyin: {exc}",file=sys.stderr);return 2
     if argv and argv[0] == "dashboard":
         from .terminal import main as dashboard_main
         return dashboard_main(argv[1:] + (["--json"] if json_requested else []))
     if argv and argv[0] == "tui":
         from .tui import main as tui_main
         return tui_main(argv[1:])
-    if argv and argv[0] in ZENITH_ACTIONS:return zenith_main(argv)
+    if argv and argv[0] in ZEYIN_ACTIONS:return zeyin_main(argv)
     from .unified import ACTIONS, main as unified_main
     if argv and argv[0] in ACTIONS:
         return unified_main(argv)
-    parser = argparse.ArgumentParser(prog="zenith", description="Zenith Agent multi-agent CLI")
+    parser = argparse.ArgumentParser(prog="zeyin", description="ZEYIN Agent multi-agent CLI")
     from . import __version__
-    parser.add_argument("--version", action="version", version=f"Zenith Agent {__version__}")
+    parser.add_argument("--version", action="version", version=f"ZEYIN Agent {__version__}")
     parser.add_argument("--json", action="store_true", help="Machine-readable output (already default for data commands)")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("doctor", help="Find installed executables; does not authenticate")
     sub.add_parser("dashboard", help="Human-readable local status; --json for automation")
     sub.add_parser("tui", help="Full-screen searchable command navigator")
+    for action in ("team", "team-status", "worktree", "autodev", "studio", "team-research"):
+        sub.add_parser(action, help="ZEYIN Agent team workflow (preview by default)")
+    sub.add_parser("workspace", help="Local skills, claim coverage and file evidence")
     sub.add_parser("contra", help="Review scoped Markdown claims offline")
     sub.add_parser("mem0", help="Local Mem0 add, search and list with Ruri")
     sub.add_parser("learn", help="Find skills, review outcomes and draft reusable methods")
     sub.add_parser("recall", help="Private project and episode scoped evidence search")
-    sub.add_parser("harness", help="ZENITH 7 task pack, review and checkpoint (alias z7)")
-    for action in sorted(ACTIONS|ZENITH_ACTIONS):
-        sub.add_parser(action,help="Unified extension; see zenith "+action+" --help")
+    sub.add_parser("harness", help="ZEYIN 7 task pack, review and checkpoint (alias z7)")
+    for action in sorted(ACTIONS|ZEYIN_ACTIONS):
+        sub.add_parser(action,help="Unified extension; see zeyin "+action+" --help")
     sub.add_parser("agents", help="List routing roles")
     run = sub.add_parser("run", help="Route one task; dry-run unless --execute")
     _args(run)

@@ -16,7 +16,7 @@ import tempfile
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
 KEYS = (
-    "ZENITH_RUSTXNG_URL", "ZENITH_SEARCH_BACKEND", "ZENITH_API_KEY", "ZENITH_BASE_URL", "ZENITH_PROVIDER", "ZENITH_MODEL",
+    "ZEYIN_RUSTXNG_URL", "ZEYIN_SEARCH_BACKEND", "ZEYIN_API_KEY", "ZEYIN_BASE_URL", "ZEYIN_PROVIDER", "ZEYIN_MODEL",
     "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY",
     "GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
     "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "LM_STUDIO_API_KEY",
@@ -31,7 +31,7 @@ def require(condition, message):
 
 def install_wheel(dist: Path):
     wheels = sorted(dist.glob("omega_agent_tools-*.whl"))
-    require(len(wheels) == 1, "Expected exactly one Zenith wheel in the build directory")
+    require(len(wheels) == 1, "Expected exactly one ZEYIN wheel in the build directory")
     wheel = wheels[0].resolve()
     subprocess.run([sys.executable, "-m", "pip", "install", str(wheel) + "[mcp]"],
                    check=True)
@@ -58,13 +58,13 @@ def smoke(expect_arch=None, expect_python=None):
 
     scripts = Path(sysconfig.get_path("scripts"))
     suffix = ".exe" if os.name == "nt" else ""
-    zenith = scripts / ("zenith" + suffix)
+    zeyin = scripts / ("zeyin" + suffix)
     skills = scripts / ("omega-skills" + suffix)
-    require(zenith.is_file() and skills.is_file(), "Installed CLI entry points missing")
+    require(zeyin.is_file() and skills.is_file(), "Installed CLI entry points missing")
     env = {k: v for k, v in os.environ.items() if k.upper() not in KEYS}
     env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8", NO_COLOR="1")
 
-    with tempfile.TemporaryDirectory(prefix="zenith-ci-") as temp:
+    with tempfile.TemporaryDirectory(prefix="zeyin-ci-") as temp:
         cwd = Path(temp)
 
         def run(command, *args):
@@ -77,32 +77,32 @@ def smoke(expect_arch=None, expect_python=None):
         def data(command, *args):
             return json.loads(run(command, *args))
 
-        require(run(zenith, "--version").strip() == f"Zenith Agent {__version__}", "Version mismatch")
-        run(zenith, "harness", "init", "--out", "task.json")
-        run(zenith, "z7", "pack", "task.json", "--bytes", "--budget", "6000", "--out", "packet.txt")
+        require(run(zeyin, "--version").strip() == f"ZEYIN Agent {__version__}", "Version mismatch")
+        run(zeyin, "harness", "init", "--out", "task.json")
+        run(zeyin, "z7", "pack", "task.json", "--bytes", "--budget", "6000", "--out", "packet.txt")
         require("澪" in (cwd / "packet.txt").read_text(encoding="utf-8"), "Harness assets missing")
-        require(data(zenith, "/search", "offline preview")["executed"] is False,
+        require(data(zeyin, "/search", "offline preview")["executed"] is False,
                 "Search preview must remain offline")
         fixture=FRAMEWORK / "evals" / "passages.json"
-        require(data(zenith,"recall","index",fixture,"--project","test","--db","demo.db")["indexed"]==8,"Recall index failed")
-        hits=data(zenith,"recall","search","封筒","--through","3","--project","test","--db","demo.db")["hits"]
+        require(data(zeyin,"recall","index",fixture,"--project","test","--db","demo.db")["indexed"]==8,"Recall index failed")
+        hits=data(zeyin,"recall","search","封筒","--through","3","--project","test","--db","demo.db")["hits"]
         require([r["ref"] for r in hits]==["C1"],"Recall cutoff or scope failed")
-        dashboard = data(zenith, "dashboard", "--json")
+        dashboard = data(zeyin, "dashboard", "--json")
         require(dashboard["version"] == __version__ and len(dashboard["agents"]) == 6,
                 "Dashboard metadata or adapter coverage mismatch")
         for width, height in ((24, 9), (80, 24), (120, 32)):
-            image = run(zenith, "tui", "--snapshot", "--width", width, "--height", height)
+            image = run(zeyin, "tui", "--snapshot", "--width", width, "--height", height)
             require("\x1b" not in image and len(image.splitlines()) <= height, "Bad TUI snapshot")
-        inventory = data(zenith, "compat", "commands", "--summary")
+        inventory = data(zeyin, "compat", "commands", "--summary")
         require(inventory["count"] >= 380 and sum(inventory["statuses"].values()) == inventory["count"],
                 "Compatibility inventory mismatch")
-        require(data(zenith, "/antigravity:swarm")["executed"] is False, "Native preview executed")
-        require(data(zenith, "/ultrarebiw", "CI synthetic review")["executed"] is False,
+        require(data(zeyin, "/antigravity:swarm")["executed"] is False, "Native preview executed")
+        require(data(zeyin, "/ultrarebiw", "CI synthetic review")["executed"] is False,
                 "Review preview executed")
-        require(data(zenith, "skills", "inventory", "--summary")["count"] > 0, "Missing skill catalog")
+        require(data(zeyin, "skills", "inventory", "--summary")["count"] > 0, "Missing skill catalog")
 
         originals = installed.parent / "official"
-        records = list(originals.glob("*/*/zenith-provenance.json"))
+        records = list(originals.glob("*/*/zeyin-provenance.json"))
         require(len(records) >= 13, "Packaged official skill records missing")
         for record in records:
             provenance = json.loads(record.read_text(encoding="utf-8"))
@@ -114,11 +114,11 @@ def smoke(expect_arch=None, expect_python=None):
 
         skillroot = cwd / "skills"
         skillroot.mkdir()
-        for folder in sorted((FRAMEWORK.parent / "skills").glob("zenith-*")):
+        for folder in sorted((FRAMEWORK.parent / "skills").glob("zeyin-*")):
             if folder.is_dir():
                 shutil.copytree(folder, skillroot / folder.name)
         audit = data(skills, "audit", skillroot)
-        require(len(audit["order"]) >= 10, "Zenith skills are missing")
+        require(len(audit["order"]) >= 10, "ZEYIN skills are missing")
         lock = cwd / "lock.json"
         lock.write_text(run(skills, "lock", skillroot), encoding="utf-8")
         run(skills, "verify", skillroot, "--lock", lock)
@@ -126,7 +126,7 @@ def smoke(expect_arch=None, expect_python=None):
         run(skills, "export", skillroot, "--output", exported)
         run(skills, "verify", exported, "--lock", exported / "omega.lock.json")
     print(f"PASS: installed wheel, CLI, TUI, 6 agents, {inventory['count']} commands, "
-          f"{len(records)} pinned adaptations, {len(audit['order'])} Zenith skills "
+          f"{len(records)} pinned adaptations, {len(audit['order'])} ZEYIN skills "
           f"({platform.system()} {architecture}, Python {version}).")
 
 

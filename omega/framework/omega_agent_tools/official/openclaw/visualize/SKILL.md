@@ -3,7 +3,7 @@ name: visualize
 description: "Create inline visuals for code and explanations, or author persistent OpenClaw dashboard widgets with show_widget."
 ---
 
-# visualize — Zenith Agent optimized upstream edition
+# visualize — ZEYIN Agent optimized upstream edition
 
 Modified from openclaw/openclaw at 780a73a176d218c1420311693e9e8f4def8c571a, path `skills/visualize/SKILL.md`.
 Original author, metadata and license are retained; this is not a vendor release.

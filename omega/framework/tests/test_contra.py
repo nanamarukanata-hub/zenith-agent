@@ -42,7 +42,7 @@ class ContraTests(unittest.TestCase):
         row = dict(work="a", world="if", key="x", value="a", verified=True, source="s")
         data = [dict(row, **{"from": 1, "until": 4}), dict(row, **{"from": 3, "value": "b"}),
                 dict(row, **{"from": 1, "verified": False}), dict(row, **{"from": 1, "world": "other"})]
-        (self.root / "ledger.md").write_text("```zenith-canon\n" + json.dumps(data) + "\n```")
+        (self.root / "ledger.md").write_text("```zeyin-canon\n" + json.dumps(data) + "\n```")
         self.assertEqual(audit(self.root)["claims"], 0)
         self.assertEqual(audit(self.root, "a", "if", 2)["claims"], 1)
         self.assertEqual(audit(self.root, "a", "if", 3)["issues"][0]["kind"], "conflict")

@@ -8,7 +8,7 @@ metadata:
   version: "1.0.0"
 ---
 
-# deep-research — Zenith Agent optimized upstream edition
+# deep-research — ZEYIN Agent optimized upstream edition
 
 Modified from google-gemini/demolab at 482f4ef68d6faf4daca4443aca7a63d073f8f21d, path `skills/deep-research/SKILL.md`.
 Original author, metadata and license are retained; this is not a vendor release.

@@ -22,7 +22,7 @@ metadata:
   }
 ---
 
-# oracle — Zenith Agent optimized upstream edition
+# oracle — ZEYIN Agent optimized upstream edition
 
 Modified from openclaw/openclaw at 780a73a176d218c1420311693e9e8f4def8c571a, path `skills/oracle/SKILL.md`.
 Original author, metadata and license are retained; this is not a vendor release.

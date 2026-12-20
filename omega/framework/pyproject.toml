@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omega-agent-tools"
-version = "0.16.0"
+version = "0.17.0"
 description = "Unified agent CLI with independently implemented tools and pinned official Agent Skills adaptations."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,6 +21,7 @@ mcp = ["mcp>=1.29,<2"]
 [project.scripts]
 omega-skills = "omega_agent_tools.cli:main"
 omega = "omega_agent_tools.orchestrator:main"
+zeyin = "omega_agent_tools.orchestrator:main"
 zenith = "omega_agent_tools.orchestrator:main"
 
 [tool.setuptools.packages.find]

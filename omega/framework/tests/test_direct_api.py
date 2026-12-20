@@ -43,8 +43,8 @@ class DirectApiTests(unittest.TestCase):
         thread.start()
         self.addCleanup(self.server.shutdown)
         self.base = "http://127.0.0.1:%s" % self.server.server_port
-        env = patch.dict(os.environ, ZENITH_BASE_URL=self.base + "/v1/",
-                         ZENITH_API_KEY="test-private", ZENITH_MODEL="fixture", ZENITH_PROVIDER="")
+        env = patch.dict(os.environ, ZEYIN_BASE_URL=self.base + "/v1/",
+                         ZEYIN_API_KEY="test-private", ZEYIN_MODEL="fixture", ZEYIN_PROVIDER="")
         env.start()
         self.addCleanup(env.stop)
 
@@ -88,9 +88,9 @@ class DirectApiTests(unittest.TestCase):
             self.assertEqual(json.loads(self.server.calls[-1][2])["messages"][-1]["role"], "tool")
 
     def test_no_vendor_key_reuse(self):
-        os.environ.pop("ZENITH_API_KEY")
+        os.environ.pop("ZEYIN_API_KEY")
         os.environ["OPENAI_API_KEY"] = "other"
-        os.environ["ZENITH_BASE_URL"] = self.base + "/v1/chat/completions"
+        os.environ["ZEYIN_BASE_URL"] = self.base + "/v1/chat/completions"
         self.cli("api", "ask", "--execute")
         self.cli("/code", "check", "--execute", "--share-workspace")
         self.cli("interview", "question", "--execute")
@@ -103,16 +103,16 @@ class DirectApiTests(unittest.TestCase):
     def test_bad_config_and_consent(self):
         for url in ("http://api.example", "https://a:b@example.org", "https://example.org/?x=1",
                     "https://example.org/#fragment", "https://[", "http://localhost.example.org", ""):
-            os.environ["ZENITH_BASE_URL"] = url
+            os.environ["ZEYIN_BASE_URL"] = url
             self.cli("run", "x", "--execute", code=2)
-        os.environ["ZENITH_BASE_URL"] = "https://api.example.org/v1"
+        os.environ["ZEYIN_BASE_URL"] = "https://api.example.org/v1"
         self.cli("run", "x", "--execute", code=2)
-        os.environ.pop("ZENITH_API_KEY")
+        os.environ.pop("ZEYIN_API_KEY")
         self.cli("run", "x", "--allow-billable", "--execute", code=2)
         self.assertFalse(self.server.calls)
 
     def test_redirect_no_retry(self):
-        os.environ["ZENITH_BASE_URL"] = self.base + "/redirect"
+        os.environ["ZEYIN_BASE_URL"] = self.base + "/redirect"
         self.cli("run", "task", "--execute", code=2)
         self.assertEqual(len(self.server.calls), 1)
 
@@ -120,6 +120,6 @@ class DirectApiTests(unittest.TestCase):
         self.assertEqual(self.cli("run","x","--provider","openrouter")["model"],"openrouter/free")
         self.assertEqual(self.cli("run","x","--agent","codex")["stages"][0]["agent"],"codex")
         self.cli("run","x","--provider","custom","--agent","codex",code=2)
-        os.environ["ZENITH_PROVIDER"] = "ollama"
+        os.environ["ZEYIN_PROVIDER"] = "ollama"
         self.assertEqual(self.cli("run","x")["provider"], "ollama")
         self.assertEqual(sync.parse(b"# Title\r\n\r\nbody\r\n"), ("Title","body"))

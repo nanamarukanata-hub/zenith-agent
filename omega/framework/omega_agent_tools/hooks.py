@@ -39,7 +39,7 @@ def evaluate(config,event,tool,args):
     return matched
 
 def main(argv):
-    p=argparse.ArgumentParser(prog="zenith hooks");s=p.add_subparsers(dest="op",required=True)
+    p=argparse.ArgumentParser(prog="zeyin hooks");s=p.add_subparsers(dest="op",required=True)
     v=s.add_parser("validate");v.add_argument("file",type=Path)
     t=s.add_parser("check");t.add_argument("file",type=Path);t.add_argument("--tool",required=True,choices=sorted(TOOLS));t.add_argument("--path");t.add_argument("--event",choices=("before","after"),default="before")
     a=p.parse_args(argv)
@@ -51,4 +51,4 @@ def main(argv):
             result={"matches":matches,"denied":any(m["action"]=="deny" for m in matches)}
         print(json.dumps(result,ensure_ascii=False,indent=2));return 0
     except (ValueError,OSError) as exc:
-        print(f"zenith hooks: {exc}",file=sys.stderr);return 2
+        print(f"zeyin hooks: {exc}",file=sys.stderr);return 2

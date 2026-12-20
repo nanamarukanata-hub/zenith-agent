@@ -1,4 +1,4 @@
-description: ZENITH local retrieval
+description: ZEYIN local retrieval
 prompts: ['{{question}}']
 providers: ['file://provider.py']
 tests:

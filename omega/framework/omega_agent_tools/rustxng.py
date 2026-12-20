@@ -14,7 +14,7 @@ MODES = ("hybrid", "local_only", "local_first", "external_only")
 
 
 def endpoint():
-    raw = os.getenv("ZENITH_RUSTXNG_URL", "http://127.0.0.1:29483").rstrip("/")
+    raw = os.getenv("ZEYIN_RUSTXNG_URL", "http://127.0.0.1:29483").rstrip("/")
     if (
         not re.fullmatch(r"http://(?:127\.0\.0\.1|\[::1\]|localhost):[0-9]{1,5}", raw)
         or not urlsplit(raw).port

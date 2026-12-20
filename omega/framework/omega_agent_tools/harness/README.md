@@ -1,17 +1,17 @@
-# ZENITH 7 v1.1 ｜ 2026-12-20
+# ZEYIN 7 v1.1 ｜ 2026-12-20
 
-## ZENITH Agent 0.12.0 から使用
+## ZEYIN Agent 0.12.0 から使用
 
 リポジトリのルートで以下を実行。出力先は既存ファイルと重複させない。
 
     python -m pip install "./omega/framework[harness]"
-    zenith harness init --out my-task.json
-    zenith harness pack my-task.json --model wonder --budget 1800 --out prompt.txt
+    zeyin harness init --out my-task.json
+    zeyin harness pack my-task.json --model wonder --budget 1800 --out prompt.txt
 
-init の後、サンプルの内容を自分の依頼に書き換える。下記の python z7.py は zenith harness または zenith z7 に読み替え可能。省略ID一覧と重複対応は標準エラー上のJSONに残す。プロンプトには省略件数と先頭ID、固定または依頼文中で明示された別名だけを載せる。全資料のIDが重要な場合は pin を指定。標準出力やログを他サービスに渡す前に確認する。テストは omega/framework で python -m unittest discover -s tests -p test_harness.py を実行。
+init の後、サンプルの内容を自分の依頼に書き換える。下記の python z7.py は zeyin harness または zeyin z7 に読み替え可能。省略ID一覧と重複対応は標準エラー上のJSONに残す。プロンプトには省略件数と先頭ID、固定または依頼文中で明示された別名だけを載せる。全資料のIDが重要な場合は pin を指定。標準出力やログを他サービスに渡す前に確認する。テストは omega/framework で python -m unittest discover -s tests -p test_harness.py を実行。
 
 ## まず使う
-Wonder の新しい会話に ZENITH-Wonder.md を添付し「添付の運用規則を適用。今回の依頼は……」と送る。添付非対応なら中身を貼る。汎用 Muse は Muse.md、Claude は CLAUDE.md、GPT は GPT.md のいずれか一つを使う。既存のプロジェクト指示は上書きせず両立する規則のみ統合。端末が使える場合は下の軽量版を選び、同じ指示書を重ねない。
+Wonder の新しい会話に ZEYIN-Wonder.md を添付し「添付の運用規則を適用。今回の依頼は……」と送る。添付非対応なら中身を貼る。汎用 Muse は Muse.md、Claude は CLAUDE.md、GPT は GPT.md のいずれか一つを使う。既存のプロジェクト指示は上書きせず両立する規則のみ統合。端末が使える場合は下の軽量版を選び、同じ指示書を重ねない。
 
 Wonder向けの狙いは、長い作業で状態を取り戻すこと、個人情報が別サービスに混ざるのを防ぐこと、実行後に対象を読み戻すこと。モデルの内部設定を変更するものではない。実モデルへの接続、永続登録、他アプリへの送信は行っていない。
 
@@ -21,7 +21,7 @@ Wonder向けの狙いは、長い作業で状態を取り戻すこと、個人�
     python bench.py
     python z7.py pack task.json --model wonder --budget 1800 --out prompt.txt
 
-初回の辞書取得にはネット接続が必要。完全オフラインでは --bytes --budget 6000 を付けてUTF-8バイトで制限。prompt.txt の内容だけを対象モデルに渡す。ZENITH Agent 0.11 の場合、zenith api --file prompt.txt で送信前確認。実行は設定済みの接続先に --execute、課金の可能性がある場合は --allow-billable が必要。--model wonder は文章の最適化設定で、接続先の変更はしない。提供先の規約・機密範囲を確認してから使う。
+初回の辞書取得にはネット接続が必要。完全オフラインでは --bytes --budget 6000 を付けてUTF-8バイトで制限。prompt.txt の内容だけを対象モデルに渡す。ZEYIN Agent 0.11 の場合、zeyin api --file prompt.txt で送信前確認。実行は設定済みの接続先に --execute、課金の可能性がある場合は --allow-billable が必要。--model wonder は文章の最適化設定で、接続先の変更はしない。提供先の規約・機密範囲を確認してから使う。
 
 task.json は創作例。自分の作業ごとに複製して goal（依頼）、must（必須制約）、accept（合格条件の配列）、state（確定済みの短い記録）を置換する。critical を true にすると精査を指定。model は wonder / muse / claude / gpt。plugin は fiction / research / code / audio / design / general。plugins の JSON は steps と tools で追加できる。信頼できる内容だけ配置。
 

@@ -16,7 +16,7 @@ class LearningTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.file = self.root / "example"
-        env = patch.dict(os.environ, ZENITH_LEARN_HOME=tmp.name, ZENITH_SKILLS_MODULE="")
+        env = patch.dict(os.environ, ZEYIN_LEARN_HOME=tmp.name, ZEYIN_SKILLS_MODULE="")
         env.start()
         self.addCleanup(env.stop)
 
@@ -43,14 +43,14 @@ class LearningTests(unittest.TestCase):
     @patch("omega_agent_tools.learning.urlopen")
     @patch("omega_agent_tools.learning.subprocess.run")
     def test_official_skills_module(self, run, http):
-        os.environ["ZENITH_SKILLS_MODULE"] = "/opt/skills/dist/index.mjs"
+        os.environ["ZEYIN_SKILLS_MODULE"] = "/opt/skills/dist/index.mjs"
         run.return_value.stdout = b'["example/repo@audio"]'
         http.return_value.__enter__.return_value.read.return_value = b'{"items":[]}'
         data = self.run_cli("find", "audio production", "--root", str(self.root), "--public")
         self.assertEqual(run.call_args.args[0][-1], "audio production")
         self.assertEqual(data["untrusted_candidates"]["skills"], ["example/repo@audio"])
 
-    @patch.dict(os.environ, ZENITH_RURI_MODEL="model", ZENITH_MEM0_PYTHON="mem-python")
+    @patch.dict(os.environ, ZEYIN_RURI_MODEL="model", ZEYIN_MEM0_PYTHON="mem-python")
     @patch("omega_agent_tools.orchestrator.subprocess.run")
     def test_mem0_worker(self, run):
         run.return_value.returncode = 0

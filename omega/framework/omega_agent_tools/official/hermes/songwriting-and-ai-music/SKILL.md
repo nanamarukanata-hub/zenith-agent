@@ -16,7 +16,7 @@ triggers:
   - AI music generation
 ---
 
-# songwriting-and-ai-music — Zenith Agent optimized upstream edition
+# songwriting-and-ai-music — ZEYIN Agent optimized upstream edition
 
 Modified from NousResearch/hermes-agent at 050b618bfbc732d0c5c8ad3994a3bd121758d752, path `skills/creative/songwriting-and-ai-music/SKILL.md`.
 Original author, metadata and license are retained; this is not a vendor release.

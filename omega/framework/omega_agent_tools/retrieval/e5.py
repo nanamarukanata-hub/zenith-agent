@@ -13,7 +13,7 @@ class Encoder:
         root = Path(folder)
         model = root / "model_qint8_avx512_vnni.onnx"
         tokenizer = root / "tokenizer.json"
-        digest = hashlib.sha256(b"zenith-mean-384-v1")
+        digest = hashlib.sha256(b"zeyin-mean-384-v1")
         for path in (model, tokenizer):
             with path.open("rb") as stream:
                 for block in iter(lambda: stream.read(1024 * 1024), b""):

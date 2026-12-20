@@ -50,7 +50,7 @@ def inspect(operation,*,name=None,cwd=None,timeout=90,execute=False,consent=Fals
         return {"executed":True,"status":status,"returncode":proc.returncode,"data":result,"error":stderr[:4000],"truncated":cut or err_cut,"note":"Native result; no independent verification of Gateway health or private account status."}
 
 def main(argv):
-    p=argparse.ArgumentParser(prog="zenith claw");sub=p.add_subparsers(dest="op",required=True)
+    p=argparse.ArgumentParser(prog="zeyin claw");sub=p.add_subparsers(dest="op",required=True)
     sub.add_parser("inventory",help="List pinned official source directories, adapted vs pending")
     for op in (*COMMANDS,"skill-info"):
         q=sub.add_parser(op)
@@ -65,4 +65,4 @@ def main(argv):
         return 0 if not getattr(args,"execute",False) or result.get("status")=="ok" else 1
     except (ValueError,OSError) as exc:
         import sys
-        print(f"zenith claw: {exc}",file=sys.stderr);return 2
+        print(f"zeyin claw: {exc}",file=sys.stderr);return 2

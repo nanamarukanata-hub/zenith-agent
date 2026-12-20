@@ -11,7 +11,7 @@ def digest(data):return hashlib.sha256(data).hexdigest()
 def render(note):return ("# "+note["title"]+"\n\n"+note["body"]+"\n").encode("utf-8")
 
 def _atomic(path,data):
-    fd,name=tempfile.mkstemp(prefix=".zenith-",dir=path.parent)
+    fd,name=tempfile.mkstemp(prefix=".zeyin-",dir=path.parent)
     try:
         with os.fdopen(fd,"wb") as f:f.write(data)
         os.replace(name,path)
@@ -30,7 +30,8 @@ def synchronize(db,folder,apply=False):
     folder=Path(folder)
     if folder.is_symlink():raise ValueError("Symlinked vault disallowed")
     if folder.exists() and not folder.is_dir():raise ValueError("Vault is not a directory")
-    manifest=folder/".zenith-sync.json";base={}
+    manifest=folder/".zeyin-sync.json";base={}
+    if not manifest.exists() and (folder/".zenith-sync.json").exists():manifest=folder/".zenith-sync.json"
     if manifest.exists():
         if manifest.is_symlink() or manifest.stat().st_size>1024*1024:raise ValueError("Unsafe sync manifest")
         raw=json.loads(manifest.read_text(encoding="utf-8"))

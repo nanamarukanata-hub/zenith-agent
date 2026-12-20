@@ -1,0 +1,15 @@
+{
+  "repo": "openclaw/openclaw",
+  "ref": "780a73a176d218c1420311693e9e8f4def8c571a",
+  "path": "skills/summarize/SKILL.md",
+  "sha": "952d08c11df6464ba518eb7e3f7b14d05454c28a",
+  "name": "summarize",
+  "distribution": "reviewed local adaptation; preserve upstream licenses and attribution",
+  "source_bytes": 2140,
+  "entrypoint_bytes": 1753,
+  "entrypoint_byte_reduction_pct": 18.1,
+  "original_sha256": "12e96fda8b20b60fb3750863cca789b63a2ff00599b839658b9a0e8669001600",
+  "optimized_sha256": "45eb6c7a4b61a8b88143023e083621531f098f24197971bb79c8e6be8ff1cc9b",
+  "resources": 1,
+  "status": "local adaptation; review before installation"
+}

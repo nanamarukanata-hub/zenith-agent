@@ -96,7 +96,7 @@ class TuiTests(unittest.TestCase):
 
 class CompatibilityTests(unittest.TestCase):
     def test_every_local_route_is_registered(self):
-        from omega_agent_tools.zenith import SLASH
+        from omega_agent_tools.zeyin import SLASH
         result=command_compat.inventory()
         self.assertGreaterEqual(result["count"],350)
         for row in result["entries"]:

@@ -17,7 +17,7 @@ class Provider:
     policy: str
 
 PROVIDERS = {
-    "custom": Provider("{ZENITH_BASE_URL}/chat/completions", "ZENITH_API_KEY", None, "account-dependent"),
+    "custom": Provider("{ZEYIN_BASE_URL}/chat/completions", "ZEYIN_API_KEY", None, "account-dependent"),
     "openrouter": Provider("https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY", "openrouter/free", "free-model"),
     "gemini": Provider("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "GEMINI_API_KEY", None, "account-dependent"),
     "groq": Provider("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", None, "account-dependent"),
@@ -35,25 +35,25 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 def configured():
-    name = os.getenv("ZENITH_PROVIDER") or ("custom" if "ZENITH_BASE_URL" in os.environ else None)
+    name = os.getenv("ZEYIN_PROVIDER") or ("custom" if "ZEYIN_BASE_URL" in os.environ else None)
     if name and name not in PROVIDERS:
-        raise ProviderError("Unknown ZENITH_PROVIDER")
+        raise ProviderError("Unknown ZEYIN_PROVIDER")
     return name
 
 
 def _custom_url():
-    raw = os.getenv("ZENITH_BASE_URL", "")
+    raw = os.getenv("ZEYIN_BASE_URL", "")
     try:
         parts = urlsplit(raw)
         port = parts.port
     except ValueError:
-        raise ProviderError("Invalid ZENITH_BASE_URL") from None
+        raise ProviderError("Invalid ZEYIN_BASE_URL") from None
     local = parts.hostname in {"localhost", "127.0.0.1", "::1"}
     if (not parts.hostname or parts.username is not None or port == 0
             or not raw.isascii() or any(ord(c) <= 32 or ord(c) == 127 for c in raw)
             or any(c in raw for c in "?#\\") or "%" in parts.netloc
             or (parts.scheme != "https" and not (local and parts.scheme == "http"))):
-        raise ProviderError("Set ZENITH_BASE_URL to an HTTPS API base or loopback HTTP URL without credentials, query or fragment")
+        raise ProviderError("Set ZEYIN_BASE_URL to an HTTPS API base or loopback HTTP URL without credentials, query or fragment")
     base = raw.rstrip("/")
     return (base if base.endswith("/chat/completions") else base + "/chat/completions"), local
 
@@ -81,7 +81,7 @@ def model_for(name, model, allow_billable=False):
     spec = PROVIDERS[name]
     local = name == "custom" and _custom_url()[1]
     if not model and (name == "custom" or name == configured()):
-        model = os.getenv("ZENITH_MODEL")
+        model = os.getenv("ZEYIN_MODEL")
     model = model or spec.default_model
     if not model or not re.fullmatch(r"(?:@cf/[A-Za-z0-9][A-Za-z0-9_./-]{0,194}|[A-Za-z0-9][A-Za-z0-9_./:@#-]{0,199})", model):
         raise ProviderError("Select a valid model explicitly")

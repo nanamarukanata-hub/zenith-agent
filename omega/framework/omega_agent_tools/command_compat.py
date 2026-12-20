@@ -54,11 +54,11 @@ def plan(agent,command):
         return {**entry,"status":"removed","route":None,"note":"Documented as removed; not emulated."}
     if name in RESTRICTED:
         return {**entry,"status":"native-restricted","route":None,
-                "note":"Requires native operator action and vendor permissions; Zenith does not automate this action."}
-    launch=["zenith","native","--execute"]+(["--allow-openclaw-native"] if agent=="openclaw" else [])+[agent]
+                "note":"Requires native operator action and vendor permissions; ZEYIN does not automate this action."}
+    launch=["zeyin","native","--execute"]+(["--allow-openclaw-native"] if agent=="openclaw" else [])+[agent]
     if name in EQUIVALENT[agent]:
         equivalent=EQUIVALENT[agent][name]
-        return {**entry,"status":"local-equivalent","route":["zenith",equivalent],"native_launch":launch,
+        return {**entry,"status":"local-equivalent","route":["zeyin",equivalent],"native_launch":launch,
                 "native_command":"/"+name,"note":"Similar objective only; argument syntax, state, billing, UI and effects differ. Inspect local --help before use."}
     return {**entry,"status":"native-only" if known else "unknown-version-dependent",
             "native_launch":launch,"native_command":"/"+name,
@@ -108,7 +108,7 @@ def probe(agent,execute=False,timeout=10):
     if not execute:return {**result,"status":"preview"}
     exe=launcher_argv(agent,exe)
     try:
-        with tempfile.TemporaryDirectory(prefix="zenith-help-") as d:
+        with tempfile.TemporaryDirectory(prefix="zeyin-help-") as d:
             version_rc,version=_run(exe,("--version",),Path(d),timeout)
             help_rc,help_text=_run(exe,command,Path(d),timeout)
         match=re.search(r"\b\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?\b",version)

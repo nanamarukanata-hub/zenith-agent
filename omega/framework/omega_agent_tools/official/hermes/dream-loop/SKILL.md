@@ -14,7 +14,7 @@ metadata:
     upstream: https://github.com/achimala/dream-loop
 ---
 
-# dream-loop — Zenith Agent optimized upstream edition
+# dream-loop — ZEYIN Agent optimized upstream edition
 
 Modified from NousResearch/hermes-agent at 050b618bfbc732d0c5c8ad3994a3bd121758d752, path `optional-skills/creative/dream-loop/SKILL.md`.
 Original author, metadata and license are retained; this is not a vendor release.

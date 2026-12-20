@@ -53,5 +53,5 @@ def fetch(provider,revision,destination,opener=None):
     for rel,value in files.items():
         path=dest/rel;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(value)
     manifest={"repository":repo,"commit":revision.lower(),"url":url,"files":len(files),"status":"unreviewed; do not install or execute"}
-    (dest/"zenith-source.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
+    (dest/"zeyin-source.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
     return manifest

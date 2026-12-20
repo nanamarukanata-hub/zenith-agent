@@ -44,7 +44,7 @@ def discover(query, roots, public=False):
         ("github", "https://api.github.com/search/repositories?"),
     ]:
         try:
-            if name == "skills" and os.environ.get("ZENITH_SKILLS_MODULE"):
+            if name == "skills" and os.environ.get("ZEYIN_SKILLS_MODULE"):
                 # Pass a trusted, pinned module path and an untrusted query as separate arguments.
                 script = """
                 import {pathToFileURL} from 'node:url';
@@ -54,7 +54,7 @@ def discover(query, roots, public=False):
                 """
                 output = subprocess.run(
                     ["node", "--input-type=module", "-e", script, "--",
-                     os.environ["ZENITH_SKILLS_MODULE"], query],
+                     os.environ["ZEYIN_SKILLS_MODULE"], query],
                     capture_output=True, check=True, timeout=20)
                 links[name] = json.loads(output.stdout)
                 continue
@@ -143,7 +143,7 @@ def journal(db, args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="zenith learn")
+    parser = argparse.ArgumentParser(prog="zeyin learn")
     parser.add_argument("--project", required=True, type=identifier)
     sub = parser.add_subparsers(dest="action", required=True)
     find = sub.add_parser("find")
@@ -170,7 +170,7 @@ def main(argv=None):
             result = discover(args.query, args.root or [Path.home()/".agents"/"skills",
                               Path.home()/".hermes"/"skills"], args.public)
         else:
-            root = Path(os.environ.get("ZENITH_LEARN_HOME", Path.home()/".zenith"/"learning"))
+            root = Path(os.environ.get("ZEYIN_LEARN_HOME", Path.home()/".zeyin"/"learning"))
             root.mkdir(mode=0o700, parents=True, exist_ok=True)
             db = sqlite3.connect(root/"journal.sqlite3")
             try:

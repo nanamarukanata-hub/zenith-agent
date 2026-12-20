@@ -9,7 +9,7 @@ from omega_agent_tools.retrieval import local, e5
 
 
 def call_api(prompt, options, context):
-    folder = os.environ.get("ZENITH_EVAL_E5")
+    folder = os.environ.get("ZEYIN_EVAL_E5")
     encoder = e5.Encoder(folder) if folder else None
     db = sqlite3.connect(":memory:")
     try:

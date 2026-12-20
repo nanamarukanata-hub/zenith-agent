@@ -1,4 +1,4 @@
-# ZENITH 0.14 ｜ Muse Wonder VM 導入設計
+# ZEYIN 0.14 ｜ Muse Wonder VM 導入設計
 
 本書は Linux x86-64、Python 3.12、一般ユーザー、永続ディスクを仮定した構成案。VMの実スペック・書き込み権限・永続性は導入時に確認する。ブリッジの認証情報、タスク本文、実ユーザーのデータはリポジトリに置かない。
 
@@ -11,7 +11,7 @@ flowchart TD
   C --> D[recall search]
   D --> E[(作品別 SQLite)]
   D --> F[E5 CPU 推論]
-  D --> G[ZENITH 7 入力]
+  D --> G[ZEYIN 7 入力]
   C --> H[明示された公開検索だけ RustXNG]
   H --> I[公開情報専用の入力]
   G --> J[承認範囲で作成・検査]
@@ -22,12 +22,12 @@ flowchart TD
 
 | 区画 | 配置候補 | アクセスと寿命 |
 |---|---|---|
-| 実行環境 | ~/opt/zenith/releases/REV | リリースごとの仮想環境。運用中は読取専用 |
-| モデル | ~/opt/zenith/models/e5/REV | 検証済みONNXと辞書だけ。全作品で共有可 |
-| 正本 | ~/zenith-data/PROJECT/source | 版管理した分割済みJSON。取込担当だけ書込可 |
-| 索引 | ~/zenith-data/PROJECT/recall.sqlite3 | 索引更新は単一担当。検索は mode=ro |
-| 作業 | ~/zenith-data/PROJECT/jobs/JOB_ID | task.json、入力、成果、確認記録、再開点。依頼ごとに分離 |
-| 評価 | ~/opt/zenith/evals | 合成資料のみ。実データのパスを渡さない |
+| 実行環境 | ~/opt/zeyin/releases/REV | リリースごとの仮想環境。運用中は読取専用 |
+| モデル | ~/opt/zeyin/models/e5/REV | 検証済みONNXと辞書だけ。全作品で共有可 |
+| 正本 | ~/zeyin-data/PROJECT/source | 版管理した分割済みJSON。取込担当だけ書込可 |
+| 索引 | ~/zeyin-data/PROJECT/recall.sqlite3 | 索引更新は単一担当。検索は mode=ro |
+| 作業 | ~/zeyin-data/PROJECT/jobs/JOB_ID | task.json、入力、成果、確認記録、再開点。依頼ごとに分離 |
+| 評価 | ~/opt/zeyin/evals | 合成資料のみ。実データのパスを渡さない |
 | バックアップ | VMとは別の暗号化された永続領域 | 世代管理。復元検査後に旧世代を整理 |
 
 PROJECT と JOB_ID は信頼できる台帳から選び、受信した文字列をそのままパスやシェルに展開しない。作品IDは検索条件であり認可機構ではない。利用者ごとにOS権限と保存領域を分離する。仮の初期値は 2 vCPU、4 GiB RAM、空き8 GiB、同時推論1件。メモリが少ない場合は辞書検索のみで開始する。CPU適合性は下の試験で判定する。
@@ -40,13 +40,13 @@ PROJECT と JOB_ID は信頼できる台帳から選び、受信した文字列�
 set -eu
 umask 077
 REV=$(git rev-parse HEAD)
-V="$HOME/opt/zenith/releases/$REV"
+V="$HOME/opt/zeyin/releases/$REV"
 python3 -m venv "$V"
 . "$V/bin/activate"
 python -m pip install './omega/framework[recall]'
-zenith --version
+zeyin --version
 M=614241f622f53c4eeff9890bdc4f31cfecc418b3
-E="$HOME/opt/zenith/models/e5/$M"
+E="$HOME/opt/zeyin/models/e5/$M"
 mkdir -p "$E"
 for name in model_qint8_avx512_vnni.onnx tokenizer.json; do
   curl -fSL "https://huggingface.co/intfloat/multilingual-e5-small/resolve/$M/onnx/$name" -o "$E/$name"
@@ -61,13 +61,13 @@ SUMS
 ## 受入試験と日常操作
 
 ```bash
-D="$HOME/zenith-data/demo"
+D="$HOME/zeyin-data/demo"
 mkdir -p "$D/jobs"
 J=$(mktemp -d "$D/jobs/run.XXXXXXXX")
-zenith recall index omega/framework/evals/passages.json --project demo --db "$D/recall.sqlite3" --e5 "$E"
-zenith recall search "封筒の差出人" --project demo --through 3 --kind canon --plugin fiction --db "$D/recall.sqlite3" --e5 "$E" --z7-out "$J/task.json"
-zenith z7 pack "$J/task.json" --bytes --budget 6000 --out "$J/input.txt"
-zenith z7 checkpoint "$J/task.json" --out "$J/checkpoint.json"
+zeyin recall index omega/framework/evals/passages.json --project demo --db "$D/recall.sqlite3" --e5 "$E"
+zeyin recall search "封筒の差出人" --project demo --through 3 --kind canon --plugin fiction --db "$D/recall.sqlite3" --e5 "$E" --z7-out "$J/task.json"
+zeyin z7 pack "$J/task.json" --bytes --budget 6000 --out "$J/input.txt"
+zeyin z7 checkpoint "$J/task.json" --out "$J/checkpoint.json"
 ```
 
 第3話で許可される資料は C1 のみ。第5話の司書、別設定の時計職人を出してはならない。再取込時の unchanged は8件。標準出力には抜粋が含まれるので共有ログへ転送しない。Wonderに渡すのは依頼者が共有を許可した入力だけ。検索語は初期の goal にも使われるので、執筆指示・字数・終了地点があれば pack の前に task.json を編集する。
@@ -84,7 +84,7 @@ zenith z7 checkpoint "$J/task.json" --out "$J/checkpoint.json"
 
 1. 変更前に書込み担当を停止。SQLite の backup API で別ファイルへ複製し、PRAGMA integrity_check が ok であることを確認。正本、進捗、成果とともに暗号化した別領域に退避。アクセストークンと一時ログは含めない。
 2. 新環境で合成テスト、DBの復元、時点フィルターを確認してから実行先を切り替える。永続ストレージがない場合は実データを置かない。
-3. 障害時は旧環境と対応するDB・モデルを選び直す。zenith z7 restore checkpoint.json --out recovered.json で入力を復元する。外部操作やファイル変更は復元されない。ブリッジ再認証が必要な場合は管理者が別途実施する。
+3. 障害時は旧環境と対応するDB・モデルを選び直す。zeyin z7 restore checkpoint.json --out recovered.json で入力を復元する。外部操作やファイル変更は復元されない。ブリッジ再認証が必要な場合は管理者が別途実施する。
 
 ## 評価と更新判定
 
@@ -95,7 +95,7 @@ cd omega/framework/evals
 export PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1
 export PROMPTFOO_PYTHON="$(command -v python)"
 npx --yes promptfoo@0.128.0 eval -c promptfooconfig.yaml --no-cache --no-write --max-concurrency 1
-ZENITH_EVAL_E5="$E" npx --yes promptfoo@0.128.0 eval -c promptfooconfig.yaml --no-cache --no-write --max-concurrency 1
+ZEYIN_EVAL_E5="$E" npx --yes promptfoo@0.128.0 eval -c promptfooconfig.yaml --no-cache --no-write --max-concurrency 1
 ```
 
 6問の先頭IDがすべて正解、時点超過とIFの混入ゼロを受入条件とする。実務投入前にプロジェクト別の非公開問題でも確認する。自己評価だけでモデルや設定を自動昇格しない。
