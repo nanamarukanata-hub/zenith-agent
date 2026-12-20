@@ -1,3 +1,13 @@
+# ZENITH Agent 0.11.0 — 2026-12-20
+
+Linux x64 / Python 3.12. 144 unittest cases passed, including loopback HTTP
+checks of preview, vendor-free routing, permission gates, custom headers,
+redirect refusal, 1 POST per text command and a 2 POST write-and-finish session.
+Installed wheel smoke passed for CLI, TUI, 380 commands, 13 pinned adaptations
+and 10 skills. No live provider quota or model-quality measurement. Check the
+GitHub Actions run for platform-specific outcomes. To revert, unset ZENITH_BASE_URL,
+ZENITH_PROVIDER, ZENITH_MODEL and ZENITH_API_KEY and reinstall the previous revision.
+
 # Integrated cross-platform CI — 2026-12-19
 
 The revised workflow declares 21 matrix test jobs across six runner/architecture

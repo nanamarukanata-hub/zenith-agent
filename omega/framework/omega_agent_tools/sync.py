@@ -20,7 +20,7 @@ def _atomic(path,data):
 
 def parse(data):
     if len(data)>MAX_NOTE+1000:raise ValueError("Markdown too large")
-    text=data.decode("utf-8")
+    text=data.decode("utf-8").replace("\r\n","\n")
     title,sep,body=text.partition("\n\n")
     if not sep or not title.startswith("# ") or not title[2:].strip() or len(title[2:])>200 or not body.strip():
         raise ValueError("Managed markdown must start with '# Title' and a blank line")

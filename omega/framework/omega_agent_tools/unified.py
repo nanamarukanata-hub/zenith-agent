@@ -61,7 +61,7 @@ def setup():
     evolve=sub.add_parser("evolve",help="Suggest routing changes from recorded evaluations; no automatic upgrade")
     _db(evolve);evolve.add_argument("--role",choices=tuple(orch.ROLES),default="general");evolve.add_argument("--min-samples",type=int,default=3);evolve.add_argument("--promote-to",type=Path)
     a=sub.add_parser("api",help="Chat-only OpenAI-compatible API adapter")
-    a.add_argument("--provider",choices=tuple(providers.PROVIDERS),required=True)
+    a.add_argument("--provider",choices=tuple(providers.PROVIDERS))
     a.add_argument("--model");a.add_argument("--execute",action="store_true");a.add_argument("--allow-billable",action="store_true")
     a.add_argument("--timeout",type=int,default=90);a.add_argument("--max-tokens",type=int,default=1024);_file(a)
     n=sub.add_parser("native",help="Open the actual installed provider CLI without normalization")
@@ -177,6 +177,7 @@ def main(argv):
         if args.action=="console":return _console(args.plain)
         if args.action=="native":return _native(args)
         if args.action=="api":
+            args.provider = args.provider or providers.configured() or "openrouter"
             task=_text(args,24000);model=providers.model_for(args.provider,args.model,args.allow_billable)
             if not args.execute:_print({"executed":False,"provider":args.provider,"model":model,"capability":"advice-only"});return 0
             _print(providers.query(args.provider,model,task,timeout=args.timeout,max_tokens=args.max_tokens,allow_billable=args.allow_billable));return 0

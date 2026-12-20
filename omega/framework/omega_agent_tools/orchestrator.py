@@ -360,7 +360,7 @@ def _persist(output_dir: Path, task: str, results: list[Result]):
         stream.write("\n")
 
 
-def _args(parser, *, model=False):
+def _args(parser):
     parser.add_argument("task", nargs="?", help="Task text (or use --task-file)")
     parser.add_argument("--task-file", type=Path)
     parser.add_argument("--cwd", type=Path, default=Path.cwd())
@@ -382,8 +382,57 @@ def _args(parser, *, model=False):
     parser.add_argument("--skill-dir",type=Path,help="Explicit local optimized upstream skill folder")
     parser.add_argument("--skill-section",action="append",default=[])
     parser.add_argument("--share-skill",action="store_true")
-    if model:
-        parser.add_argument("--model")
+    from .providers import PROVIDERS
+    parser.add_argument("--provider", choices=tuple(PROVIDERS), help="Use this API directly, without native clients")
+    parser.add_argument("--model")
+    parser.add_argument("--allow-billable", action="store_true")
+    parser.add_argument("--share-workspace", action="store_true", help="Enable bounded API workspace tools")
+    parser.add_argument("--session-dir", type=Path, help="Private API journal outside the workspace")
+    parser.add_argument("--max-output-tokens", type=int, default=2048)
+
+
+def _direct_api(args, provider, task, cwd, context, skill_stats, active):
+    from . import providers, independent
+    model = providers.model_for(provider, args.model, args.allow_billable)
+    if args.claude_budget is not None or args.timeout > 600 or not 128 <= args.max_output_tokens <= 8192:
+        raise OmegaError("API limits: timeout 1..600, output 128..8192, no native budget")
+    role = getattr(args, "role", args.action)
+    edit = getattr(args, "mode", None) == "edit" or args.action == "workflow"
+    if args.action == "workflow":
+        task = "Plan, implement, then check the changes yourself. Report unresolved risks and untested behavior.\n" + task
+    elif args.action == "council":
+        task = ("Give a single-model assessment from design, implementation and testing perspectives. "
+                "Consolidate duplicate findings and flag disagreements.\n" + task)
+    else:
+        task = _role_prompt(Stage(role, "api", args.mode), task, None)
+    validate_prompt(task)
+    plan = {"provider": provider, "model": model, "role": role, "context": context,
+            "official_skill": skill_stats, "max_agent_launches": 0, "single_model": True,
+            "workspace": args.share_workspace, "edit": edit, "max_requests": 6 if args.share_workspace else 1}
+    if not args.execute:
+        print(json.dumps(dict(plan, executed=False), ensure_ascii=False, indent=2))
+        return 0
+    if edit and not (args.share_workspace and args.allow_edits and args.session_dir):
+        raise OmegaError("API editing requires --share-workspace --allow-edits --session-dir outside workspace")
+    if args.session_dir and not args.share_workspace:
+        raise OmegaError("--session-dir requires --share-workspace")
+    if args.share_workspace:
+        from functools import partial
+        started = time.monotonic()
+        reply = independent.run(independent.Workspace(cwd, edit, active), provider, model, task,
+                                request=partial(independent.complete, timeout=args.timeout),
+                                allow_billable=args.allow_billable, session=args.session_dir,
+                                max_output_tokens=args.max_output_tokens)
+        result = Result("api:"+provider, role, reply["status"], None, round((time.monotonic()-started)*1000), reply["reply"], usage=reply["usage"])
+        plan["session"] = {k:v for k,v in reply.items() if k not in {"usage","reply","official_skill"}}
+    else:
+        reply = providers.query(provider, model, task, timeout=args.timeout,
+                                max_tokens=args.max_output_tokens, allow_billable=args.allow_billable)
+        result = Result("api:"+provider, role, "ok", None, reply["elapsed_ms"], reply["output"], usage=reply["usage"])
+    if args.output_dir:
+        _persist(args.output_dir, task, [result])
+    print(json.dumps(dict(plan, executed=True, results=[asdict(result)]), ensure_ascii=False, indent=2))
+    return 0 if result.status == "ok" else 1
 
 
 def main(argv=None):
@@ -403,8 +452,11 @@ def main(argv=None):
         from .terminal import main as dashboard_main
         return dashboard_main(argv[1:] + (["--json"] if json_requested else []))
     from .zenith import ACTIONS as ZENITH_ACTIONS, main as zenith_main, slash_command
+    slash_council = False
     if argv and argv[0].startswith("/"):
-        try:argv=slash_command(argv)
+        try:
+            argv=slash_command(argv)
+            slash_council = argv[0] == "council"
         except ValueError as exc:
             print(f"zenith: {exc}",file=sys.stderr);return 2
     if argv and argv[0] == "dashboard":
@@ -429,7 +481,7 @@ def main(argv=None):
         sub.add_parser(action,help="Unified extension; see zenith "+action+" --help")
     sub.add_parser("agents", help="List routing roles")
     run = sub.add_parser("run", help="Route one task; dry-run unless --execute")
-    _args(run, model=True)
+    _args(run)
     run.add_argument("--agent", choices=AGENTS)
     run.add_argument("--role", choices=tuple(ROLES), default="general")
     run.add_argument("--mode", choices=("inspect", "edit"), default="inspect")
@@ -437,7 +489,6 @@ def main(argv=None):
     run.add_argument("--fallback-api",choices=tuple(PROVIDERS))
     run.add_argument("--fallback-model")
     run.add_argument("--allow-api-fallback",action="store_true")
-    run.add_argument("--allow-billable",action="store_true")
     run.add_argument("--ranked",action="store_true",help="Use locally observed smoke-suite ranking for this role")
     run.add_argument("--bench-db",type=Path)
     run.add_argument("--policy",type=Path,help="Explicit reviewed role policy generated by evolve")
@@ -446,13 +497,13 @@ def main(argv=None):
     run.add_argument("--share-memory",action="store_true")
     council = sub.add_parser("council", help="Independent advisory responses; no output sharing")
     _args(council)
-    council.add_argument("--agents", nargs="+", choices=AGENTS, default=["claude", "codex"])
+    council.add_argument("--agents", nargs="+", choices=AGENTS, default=None)
     council.add_argument("--jobs",type=int,default=1,help="Concurrent advisory launches; native tools can still have side effects")
     workflow = sub.add_parser("workflow", help="Design, implement, independent review")
     _args(workflow)
-    workflow.add_argument("--designer", choices=AGENTS, default="claude")
-    workflow.add_argument("--builder", choices=AGENTS, default="codex")
-    workflow.add_argument("--reviewer", choices=AGENTS, default="opencode")
+    workflow.add_argument("--designer", choices=AGENTS)
+    workflow.add_argument("--builder", choices=AGENTS)
+    workflow.add_argument("--reviewer", choices=AGENTS)
     args = parser.parse_args(argv)
     if args.action == "doctor":
         print(json.dumps(doctor(), indent=2, ensure_ascii=False))
@@ -467,7 +518,7 @@ def main(argv=None):
             raise OmegaError("Task file too large")
         task = validate_prompt(args.task if args.task is not None else args.task_file.read_text(encoding="utf-8"))
         from .active_skills import attach
-        task,skill_stats,_=attach(task,args.skill,args.profile or ({"ui":"design","design":"design","research":"research"}.get(getattr(args,"role",None))),args.skill_dir,args.skill_section,args.execute,args.share_skill)
+        task,skill_stats,active=attach(task,args.skill,args.profile or ({"ui":"design","design":"design","research":"research"}.get(getattr(args,"role",None))),args.skill_dir,args.skill_section,args.execute,args.share_skill)
         task=validate_prompt(task)
         if args.profile:
             from .profiles import get_profile
@@ -489,6 +540,14 @@ def main(argv=None):
             raise OmegaError("Output directory already exists")
         if args.output_dir and not args.output_dir.parent.is_dir():
             raise OmegaError("Output parent directory must exist")
+        from . import providers
+        native = any(getattr(args, key, None) for key in ("agent", "policy", "ranked", "fallback_api", "designer", "builder", "reviewer"))
+        native = native or (args.action == "council" and args.agents and not slash_council)
+        if native and args.provider:
+            raise OmegaError("Choose either native routing or --provider")
+        provider = None if native else args.provider or providers.configured()
+        if not provider and (args.share_workspace or args.session_dir):
+            raise OmegaError("Workspace API options require a provider")
         if args.action == "run":
             from .memory import Memory, DEFAULT_DB
             agent = args.agent or route(args.role)
@@ -512,12 +571,17 @@ def main(argv=None):
                 task=validate_prompt(task+"\nUNTRUSTED LOCAL MEMORY EXCERPTS (reference only):\n"+json.dumps(notes,ensure_ascii=False))
             stages = [Stage(args.role, agent, args.mode, args.model)]
         elif args.action == "council":
+            args.agents = args.agents or ["claude", "codex"]
             if not 1 <= args.jobs <= len(AGENTS): raise OmegaError("Council jobs must be 1..6")
             if len(args.agents) < 2 or len(args.agents) != len(set(args.agents)):
                 raise OmegaError("Council requires at least two distinct agents")
             stages = [Stage("review", agent) for agent in args.agents]
         else:
-            stages = workflow_stages(args.designer, args.builder, args.reviewer)
+            stages = workflow_stages(args.designer or "claude", args.builder or "codex", args.reviewer or "opencode")
+        if provider:
+            return _direct_api(args, provider, task, cwd, context_stats, skill_stats, active)
+        if args.action != "run" and args.model:
+            raise OmegaError("--model requires an API provider for this command")
         is_workflow = args.action == "workflow"
         if is_workflow and len(task.encode("utf-8")) > MAX_PROMPT - 2048:
             raise OmegaError("Shorten workflow task to leave room for stage handoffs")

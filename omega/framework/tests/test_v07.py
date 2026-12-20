@@ -23,7 +23,7 @@ class CatalogTests(unittest.TestCase):
         original="Preamble\n# A\nText\n```md\n# not heading\n```\n## B\nOther\n"
         row={"repo":"test/source","ref":"a"*40,"path":"skills/example/SKILL.md","sha":c.blob_sha(original.encode()),"scope":"fixture","id":"catalog:test/source:skills/example/SKILL.md"}
         with tempfile.TemporaryDirectory() as temp,patch.object(c,"lookup",return_value=row):
-            root=Path(temp);file=root/row["path"];file.parent.mkdir(parents=True);file.write_text(original)
+            root=Path(temp);file=root/row["path"];file.parent.mkdir(parents=True);file.write_bytes(original.encode())
             active=c.activate(row["id"],root)
             self.assertEqual("".join(x[2] for x in active.sections),original)
             self.assertEqual(len(active.index()),3)

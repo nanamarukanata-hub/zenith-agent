@@ -59,7 +59,7 @@ def run(targets,cases=None,*,execute=False,allow_billable=False,allow_cross_prov
     query=query or providers.query;results=[];blind=[];mapping={}
     for provider,model in targets:
         spec=providers.PROVIDERS[provider]
-        if spec.policy!="local" and not os.environ.get(spec.key_env):
+        if providers.catalog()[provider]["policy"]!="local" and not os.environ.get(spec.key_env):
             results.append({"provider":provider,"model":model,"status":"missing-credential","requests_attempted":0});continue
         for case in cases:
             case_id=secrets.token_hex(8)
@@ -153,7 +153,7 @@ def savings(target,skill,case,*,execute=False,allow_billable=False,timeout=90,ma
             "prompt_bytes":{k:len(v.encode()) for k,v in prompts.items()},"max_requests":2}
     if not execute:return result
     spec=providers.PROVIDERS[provider]
-    if spec.policy!="local" and not os.environ.get(spec.key_env):return {**result,"status":"missing-credential","attempted":0}
+    if providers.catalog()[provider]["policy"]!="local" and not os.environ.get(spec.key_env):return {**result,"status":"missing-credential","attempted":0}
     query=query or providers.query;rows={}
     # Each variant receives the same output limit. Actual model identity must
     # match before a numeric comparison can be published.
