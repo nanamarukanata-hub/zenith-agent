@@ -91,10 +91,11 @@ def new_run(root, kind, jobs):
 def snapshot(work, state):
     if git(work, "rev-parse", "HEAD") != state["base"] or git(work, "branch", "--show-current") != state["branch"]:
         raise ValueError("unexpected commit or branch change")
+    if git(work, "diff", "--cached", "--name-only"):
+        raise ValueError("unexpected staged changes")
     raw = git(work, "ls-files", "-z", "--modified", "--others", "--exclude-standard")
-    staged = git(work, "diff", "--cached", "--name-only", "-z")
     files = {}
-    for name in sorted(set((raw + "\0" + staged).split("\0")) - {""}):
+    for name in sorted(set(raw.split("\0")) - {""}):
         path = work / name
         if path.is_symlink() or path.resolve() != path or not path.is_relative_to(work):
             raise ValueError("unsafe artifact path")
@@ -137,6 +138,7 @@ def workflow(folder, state, args, runner=execute):
     if not task.strip() or len(task.encode()) > 6000:
         raise ValueError("invalid task length")
     state["executed"] = True
+    state["providers"] = {"writer": args.agent, "reviewer": args.reviewer}
     state["task_sha256"] = hashlib.sha256(task.encode()).hexdigest()
 
     def remaining():

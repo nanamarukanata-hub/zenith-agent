@@ -76,3 +76,17 @@ class TeamTest(unittest.TestCase):
         file.write_text("---\ndescription: 日本語の小説執筆\n---", encoding="utf8")
         self.assertEqual(skills(self.root, "小説")[0][1], "demo")
         self.assertEqual(evidence(file)["bytes"], file.stat().st_size)
+
+    def test_relative_skills_root(self):
+        from omega_agent_tools.workspace import skills
+        folder = self.root / "using-git-worktrees"
+        folder.mkdir()
+        (folder / "SKILL.md").write_text("demo")
+        self.assertEqual(skills(folder / "..", "worktree")[0][1], folder.name)
+
+    def test_staged_change_blocked(self):
+        def stage(cwd, attempt):
+            (cwd / "note.md").write_text("draft")
+            subprocess.run(["git", "add", "note.md"], cwd=cwd, check=True)
+        with self.assertRaisesRegex(ValueError, "staged changes"):
+            self.run_case("studio", stage)

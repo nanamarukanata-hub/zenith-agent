@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import unicodedata
@@ -16,6 +17,7 @@ def terms(text):
 
 
 def skills(root, query):
+    root = root.resolve(strict=True)
     tokens = terms(query)
     hits = []
     for path in root.glob("*/SKILL.md"):
@@ -24,6 +26,8 @@ def skills(root, query):
         with path.open("rb") as f:
             header = f.read(4096).decode("utf8", "replace").split("\n---", 1)[0]
         score = len(tokens & terms(path.parent.name + " " + header))
+        if query.strip() and query.casefold() in path.parent.name.casefold():
+            score += 4
         if score:
             hits.append((score, path.parent.name))
     return sorted(hits, key=lambda entry: (-entry[0], entry[1]))[:5]
@@ -52,7 +56,7 @@ def main(argv):
         if name == "review":
             cmd.add_argument("--scope", nargs=3, metavar=("WORK", "WORLD", "EPISODE"))
     a = p.parse_args(argv)
-    path = a.path.absolute()
+    path = Path(os.path.abspath(a.path))
     try:
         if a.action == "evidence":
             result = evidence(path)
