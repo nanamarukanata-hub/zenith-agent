@@ -1,8 +1,22 @@
-# ZENITH Agent (0.11.0)
+# ZENITH Agent (0.12.0)
 
 An independently installable Python toolkit maintained in PROJECT OMEGA for offline
 validation, dependency ordering and reproducible exports of Agent Skills-style bundles.
 It does not require the Hermes runtime, an LLM account or API credentials.
+
+## ZENITH 7 ハーネス
+
+[Wonder 専用指示書](omega_agent_tools/harness/ZENITH-Wonder.md) ・ [Claude / GPT / Muse と検証手順](omega_agent_tools/harness/README.md)
+
+リポジトリのルートで次を実行。初回は作成された依頼ファイルを編集してから pack を実行します。
+
+```bash
+python -m pip install "./omega/framework[harness]"
+zenith harness init --out my-task.json
+zenith harness pack my-task.json --model wonder --budget 1800 --out prompt.txt
+```
+
+pack はモデルを呼び出しません。辞書を取得せずに使う場合は --bytes --budget 6000 を指定できます。指示書を直接使う場合、同内容を重ねる必要はありません。
 
 ## Install
 

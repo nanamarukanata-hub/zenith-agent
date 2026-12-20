@@ -1,3 +1,21 @@
+# ZENITH Agent 0.12.0 — 2026-12-20
+
+155 tests and installed wheel smoke passed on Linux x64 Python 3.12.
+The harness exercise includes 4 profiles × 6 workflows, pinned inputs, budget
+overflow, offline CLI execution, checkpoint round trip and evidence checks.
+No external provider or Muse session was used.
+
+Compared with ZENITH 7 v1.0 using tiktoken 0.14.0 o200k_base, the synthetic
+single/repeat/long cases went from 452/583/1015 to 408/489/992 input tokens.
+The long case omitted 21 optional rows vs 22 before. See harness/bench.py.
+A separate speed check appended 200 distinct sources to task.json
+(ID S2 through S201, text 第{i}話の記録。駅の時計を確認する。 for i=0..199).
+With a 12000-token budget and the tokenizer preloaded, median build time over
+five warm iterations after one warmup was 88.26 ms before and 2.53 ms after.
+All 201 rows fit. This measures local compilation only, not model latency or billing.
+Rollback by reinstalling the previous revision 9a48b2efbb0a4260d6322bf37f2ef01beb278ff8.
+Keep private generated packets and task files outside the repository.
+
 # ZENITH Agent 0.11.0 — 2026-12-20
 
 Linux x64 / Python 3.12. 144 unittest cases passed, including loopback HTTP

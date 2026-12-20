@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omega-agent-tools"
-version = "0.11.0"
+version = "0.12.0"
 description = "Unified agent CLI with independently implemented tools and pinned official Agent Skills adaptations."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,6 +13,7 @@ license = "MIT"
 authors = [{name = "PROJECT OMEGA contributors"}]
 
 [project.optional-dependencies]
+harness = ["tiktoken>=0.7,<1"]
 mcp = ["mcp>=1.29,<2"]
 
 [project.scripts]
@@ -24,4 +25,4 @@ zenith = "omega_agent_tools.orchestrator:main"
 include = ["omega_agent_tools*"]
 
 [tool.setuptools.package-data]
-omega_agent_tools = ["official/*/*/*", "catalogs/*.json", "resource_catalogs/*.json"]
+omega_agent_tools = ["harness/*.json", "harness/*.md", "harness/*.txt", "harness/plugins/*.json", "official/*/*/*", "catalogs/*.json", "resource_catalogs/*.json"]

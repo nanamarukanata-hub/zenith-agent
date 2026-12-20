@@ -78,6 +78,9 @@ def smoke(expect_arch=None, expect_python=None):
             return json.loads(run(command, *args))
 
         require(run(zenith, "--version").strip() == f"Zenith Agent {__version__}", "Version mismatch")
+        run(zenith, "harness", "init", "--out", "task.json")
+        run(zenith, "z7", "pack", "task.json", "--bytes", "--budget", "6000", "--out", "packet.txt")
+        require("澪" in (cwd / "packet.txt").read_text(encoding="utf-8"), "Harness assets missing")
         dashboard = data(zenith, "dashboard", "--json")
         require(dashboard["version"] == __version__ and len(dashboard["agents"]) == 6,
                 "Dashboard metadata or adapter coverage mismatch")
