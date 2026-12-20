@@ -1,5 +1,9 @@
 # Zenith Agent changelog
 
+## 0.14.0 — 2026-12-20
+
+- Add project and episode scoped recall, incremental indexing, optional local E5 and sqlite-vec, Promptfoo fixtures and a Muse VM runbook.
+
 ## 0.13.0 — 2026-12-20
 
 - Local RustXNG API adapter, standalone search, research routing and ZENITH 7 export.

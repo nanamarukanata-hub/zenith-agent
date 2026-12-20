@@ -1,0 +1,10 @@
+[
+ {"ref":"A1","kind":"reference","episode":0,"text":"歌声のサ行が耳に刺さるときは、ディエッサーで歯擦音を必要な分だけ抑える。"},
+ {"ref":"A2","kind":"reference","episode":0,"text":"録音時のモニター遅延を減らすにはオーディオインターフェースのバッファを小さくする。"},
+ {"ref":"C1","kind":"canon","episode":3,"text":"澪は封筒を拾ったが、まだ差出人を知らない。"},
+ {"ref":"S1","kind":"save","episode":4,"text":"澪は封筒を駅のロッカーに預けた。"},
+ {"ref":"C2","kind":"canon","episode":5,"text":"封筒の差出人は司書だと判明した。"},
+ {"ref":"I1","kind":"if","episode":1,"text":"封筒の差出人は時計職人。"},
+ {"ref":"P1","kind":"reference","episode":0,"text":"Python の依存パッケージは venv の中に pip で導入する。"},
+ {"ref":"P2","kind":"reference","episode":0,"text":"Git で未コミットの差分は git diff で確認できる。"}
+]

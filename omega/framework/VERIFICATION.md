@@ -1,3 +1,11 @@
+# ZENITH Agent 0.14.0 — 2026-12-20
+
+Linux x64 / Python 3.12 passed 169 tests and installed wheel smoke. Promptfoo
+0.128.0 passed 6/6 synthetic retrieval cases in each of lexical and hybrid modes.
+Verified E5 int8, sqlite-vec 0.1.9 and installed CLI through ZENITH 7 export.
+No deployment to the user's VM. For recovery see MUSE-VM.md. Reinstall commit
+acdaa6fed07b841a24a5b7bdddcf2b1489a457de to roll back the CLI; it lacks recall.
+
 # ZENITH Agent 0.13.0 — 2026-12-20
 
 Linux x64 / Python 3.12: 163 tests and installed-wheel smoke passed.

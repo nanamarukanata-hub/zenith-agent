@@ -1,5 +1,5 @@
 """Offline tools for auditable Agent Skills bundles."""
-__version__ = "0.13.0"
+__version__ = "0.14.0"
 __all__ = ["SkillError", "inspect", "resolve", "snapshot", "verify"]
 
 def __getattr__(name):

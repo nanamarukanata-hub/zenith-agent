@@ -83,6 +83,10 @@ def smoke(expect_arch=None, expect_python=None):
         require("澪" in (cwd / "packet.txt").read_text(encoding="utf-8"), "Harness assets missing")
         require(data(zenith, "/search", "offline preview")["executed"] is False,
                 "Search preview must remain offline")
+        fixture=FRAMEWORK / "evals" / "passages.json"
+        require(data(zenith,"recall","index",fixture,"--project","test","--db","demo.db")["indexed"]==8,"Recall index failed")
+        hits=data(zenith,"recall","search","封筒","--through","3","--project","test","--db","demo.db")["hits"]
+        require([r["ref"] for r in hits]==["C1"],"Recall cutoff or scope failed")
         dashboard = data(zenith, "dashboard", "--json")
         require(dashboard["version"] == __version__ and len(dashboard["agents"]) == 6,
                 "Dashboard metadata or adapter coverage mismatch")

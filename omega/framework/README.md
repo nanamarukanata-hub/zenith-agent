@@ -1,4 +1,8 @@
-# ZENITH Agent (0.13.0)
+# ZENITH Agent (0.14.0)
+
+## ローカル検索と Muse VM
+
+[導入設計・復旧・Promptfoo評価](MUSE-VM.md) ｜ `zenith recall` で作品ID・話数・資料種別を絞り、ZENITH 7へ出力。E5とsqlite-vecは任意です。
 
 An independently installable Python toolkit maintained in PROJECT OMEGA for offline
 validation, dependency ordering and reproducible exports of Agent Skills-style bundles.
