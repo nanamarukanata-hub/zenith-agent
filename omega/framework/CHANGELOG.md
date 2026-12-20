@@ -1,5 +1,10 @@
 # Zenith Agent changelog
 
+## 0.15.0 — 2026-12-20
+
+- Add zenith learn for scoped journals, opt-in discovery, Mem0 JSON import,
+  non-destructive review and evidence-backed proposals. See [LEARNING.md](LEARNING.md).
+
 ## 0.14.0 — 2026-12-20
 
 - Add project and episode scoped recall, incremental indexing, optional local E5 and sqlite-vec, Promptfoo fixtures and a Muse VM runbook.
