@@ -1,5 +1,12 @@
 # Zenith Agent changelog
 
+## 0.12.0 — 2026-12-20
+
+- Ship ZENITH 7 as zenith harness / z7 with four model profiles and six task plugins.
+- Count optional evidence rows incrementally, verify the final budget, and keep
+  full omission and duplicate indexes in local diagnostics. Token counting is optional.
+- Add packaged task initialization and smoke tests. No automatic provider calls.
+
 ## 0.11.0 — 2026-12-20
 
 - Direct Chat Completions routing, configurable base, model and dedicated bearer key.
