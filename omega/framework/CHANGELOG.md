@@ -1,5 +1,11 @@
 # Zenith Agent changelog
 
+## 0.13.0 — 2026-12-20
+
+- Local RustXNG API adapter, standalone search, research routing and ZENITH 7 export.
+- Concurrent rank fusion, Japanese passage windows and optional offline cross-encoder.
+- See SEARCH.md for setup, data flow, validation limits and rollback.
+
 ## 0.12.0 — 2026-12-20
 
 - Ship ZENITH 7 as zenith harness / z7 with four model profiles and six task plugins.

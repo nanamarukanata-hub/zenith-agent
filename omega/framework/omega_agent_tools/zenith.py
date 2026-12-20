@@ -9,9 +9,10 @@ from pathlib import Path
 from . import profiles,context,providers,independent,research,sync
 from .memory import DEFAULT_DB
 
-ACTIONS={"profiles","context","agent","research","session","sync","slash","test","goal","interview","btw","quality","compat","hooks"}
+ACTIONS={"search","profiles","context","agent","research","session","sync","slash","test","goal","interview","btw","quality","compat","hooks"}
 # Explicit common operations; proprietary vendor-only commands are not silently emulated.
 SLASH={
+    "search":["search"],
     "plan":["run","--role","design","--profile","reasoning"],
     "reason":["run","--role","design","--profile","reasoning"],
     "design":["run","--role","ui","--profile","design"],
@@ -142,7 +143,21 @@ def main(argv):
     ag.add_argument("--hooks",type=Path,help="Explicit reviewed declarative workspace hook file")
     ag.add_argument("--max-rounds",type=int,default=6);ag.add_argument("--session-dir",type=Path);ag.add_argument("--resume-dir",type=Path);ag.add_argument("--profile",choices=tuple(profiles.PROFILES),default="reasoning")
     ag.add_argument("--max-output-tokens",type=int,default=2048);ag.add_argument("--token-stop",type=int);ag.add_argument("--context-bytes",type=int,default=120000)
+    from . import rustxng
+    se=sub.add_parser("search",help="RustXNG search without an LLM")
+    se.add_argument("task")
+    se.add_argument("--track",action="append",default=[])
+    se.add_argument("--limit",type=int,default=8)
+    se.add_argument("--extract",action="store_true")
+    se.add_argument("--execute",action="store_true")
+    se.add_argument("--z7-out",type=Path,help="Write a new ZENITH 7 research task")
     re=sub.add_parser("research",help="Source collection and grounded synthesis")
+    re.add_argument("--backend",choices=("tavily","rustxng"))
+    for cmd in (se,re):
+        cmd.add_argument("--search-mode",choices=rustxng.MODES,default="hybrid")
+        cmd.add_argument("--language",default="ja")
+        cmd.add_argument("--engines",help="Comma-separated RustXNG engines")
+        cmd.add_argument("--reranker",type=Path,help="Local Japanese cross-encoder folder")
     re.add_argument("task");re.add_argument("--source-file",action="append",type=Path,default=[]);re.add_argument("--web-search",action="store_true")
     re.add_argument("--provider",choices=tuple(providers.PROVIDERS));re.add_argument("--model");re.add_argument("--allow-billable",action="store_true")
     re.add_argument("--execute",action="store_true");re.add_argument("--share-sources",action="store_true");re.add_argument("--verify",action="store_true")
@@ -171,6 +186,20 @@ def main(argv):
     sy=sub.add_parser("sync");sy.add_argument("folder",type=Path);sy.add_argument("--db",type=Path,default=DEFAULT_DB);sy.add_argument("--apply",action="store_true")
     args=p.parse_args(argv)
     try:
+        if args.action=="search":
+            show(rustxng.standalone(args))
+            return 0
+        if args.action=="research":
+            import os
+            explicit_backend=args.backend
+            args.backend=args.backend or os.getenv("ZENITH_SEARCH_BACKEND","tavily")
+            if args.backend not in {"rustxng","tavily"}:raise ValueError("Invalid ZENITH_SEARCH_BACKEND")
+            if args.backend=="tavily" and (args.search_mode!="hybrid" or args.language!="ja" or args.engines or args.reranker):
+                raise ValueError("Set --backend rustxng for language or mode")
+            if args.backend=="rustxng":
+                rustxng.validate(args.search_mode,args.language,args.extract,args.engines,args.reranker)
+                if explicit_backend:
+                    args.web_search=True
         if args.action in {"agent","research","interview","btw"}:
             args.provider = args.provider or providers.configured() or "openrouter"
         if args.action=="slash":show({"commands":SLASH,"aliases":ALIASES});return 0
@@ -247,9 +276,9 @@ def main(argv):
             from .active_skills import attach
             enriched,skill_stats,_=attach(args.task,args.skill,"research",args.skill_dir,args.skill_section,args.execute,args.share_skill)
             model=providers.model_for(args.provider,args.model,args.allow_billable)
-            if not args.execute:show({"executed":False,"provider":args.provider,"model":model,"files":len(args.source_file),"web_search":args.web_search,"verification":args.verify,"official_skill":skill_stats,"tracks":args.track,"plan_tracks":args.plan_tracks,"extract":args.extract,"review_provider":args.review_provider});return 0
+            if not args.execute:show({"executed":False,"provider":args.provider,"model":model,"files":len(args.source_file),"web_search":args.web_search,"backend":args.backend if args.web_search else None,"search_mode":args.search_mode if args.backend=="rustxng" else None,"verification":args.verify,"official_skill":skill_stats,"tracks":args.track,"plan_tracks":args.plan_tracks,"extract":args.extract,"review_provider":args.review_provider});return 0
             if not args.share_sources:raise ValueError("--share-sources required; retrieved excerpts are sent to the selected model")
-            show(research.research(args.task,args.source_file,args.web_search,args.provider,model,args.allow_billable,args.verify,guidance=enriched[len(args.task):],skill=skill_stats,tracks=args.track,plan_tracks=args.plan_tracks,extract_pages=args.extract,review_provider=args.review_provider,review_model=args.review_model,cross=args.allow_cross_provider));return 0
+            show(research.research(args.task,args.source_file,args.web_search,args.provider,model,args.allow_billable,args.verify,guidance=enriched[len(args.task):],skill=skill_stats,tracks=args.track,plan_tracks=args.plan_tracks,extract_pages=args.extract,review_provider=args.review_provider,review_model=args.review_model,cross=args.allow_cross_provider,backend=args.backend,mode=args.search_mode,language=args.language,engines=args.engines,reranker=args.reranker));return 0
     except (ValueError,OSError,UnicodeError) as exc:
         print(f"zenith: {exc}",file=sys.stderr);return 2
     except KeyboardInterrupt:return 130
