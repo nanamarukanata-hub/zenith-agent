@@ -12,20 +12,30 @@ MCP connector) expect, following the public MCP authorization pattern:
 - authorization-code grant with PKCE S256 at ``/authorize`` / ``/token``,
 - refresh-token rotation at ``/token`` and revocation at ``/revoke``.
 
-Single-owner model: there is no user database.  The person who opens
-the ``/authorize`` page proves ownership by entering the bridge's
-OAuth approval key (a value that lives only in a 0600 file or env
-var on the bridge host, never in the repo, never in a log, and never
-sent to ChatGPT).  The approval key is checked with a constant-time
-comparison and is never stored in the OAuth state file.
+Single-owner model: there is no user database.  Approval is the
+owner clicking Allow on the ``/authorize`` page (the approval-key
+gate on that form was removed by owner decision, 2026-12-20).  The
+bridge's OAuth approval key (a value that lives only in a 0600 file
+or env var on the bridge host, never in the repo, never in a log,
+and never sent to ChatGPT) now serves purely as the root secret
+from which the signing keys below are derived.
 
-Tokens are stored only as SHA-256 hashes in the state file
-(``oauth_state.json``, mode 0600, atomic replace on write).
-Authorization codes are single-use, 10 minutes; access tokens live
-1 hour; refresh tokens live 30 days and rotate on every use (the old
-refresh token and its access tokens stop working once rotated).
-Scope is a single value, ``mcp:tools``: a token either may call the
-bridge's MCP tools or it may not; there is no finer-grained scope.
+Client registrations and access/refresh tokens are stateless,
+self-validating signed values (``mc1.`` / ``mo1.`` prefix, an HMAC-
+SHA256 over the base64url payload, keys derived from the approval
+key with domain separation — the same pattern ResidentChannel uses
+for its ``mrc1.`` tokens in ``agent_channel.py``).  Validation is
+signature + expiry only, so pairings survive redeploys and restarts
+of the bridge host, whose disk is ephemeral.  The trade-off is
+inherent to statelessness: revocation is a no-op and a refresh
+token stays usable until its own expiry even after a refresh
+issues a fresh pair.  Only authorization codes remain in the state
+file (``oauth_state.json``, mode 0600, atomic replace on write),
+stored as SHA-256 hashes, single-use, 10 minutes; losing one only
+breaks a sign-in flow in flight at that moment.  Access tokens
+live 1 hour; refresh tokens live 30 days.  Scope is a single
+value, ``mcp:tools``: a token either may call the bridge's MCP
+tools or it may not; there is no finer-grained scope.
 
 This module never issues a public URL, never provisions TLS, and
 never calls out to any provider.  Reaching it from ChatGPT requires
@@ -35,7 +45,9 @@ the Secure MCP Tunnel path documented in docs/MUSE-CHATGPT-BRIDGE.md).
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -64,12 +76,52 @@ def _now() -> int:
     return int(time.time())
 
 
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+
+def _unb64(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def _sign(sign_key: bytes, prefix: str, payload: dict) -> str:
+    """Encode a payload as ``<prefix>.<base64url(json)>.<base64url(mac)>``."""
+    body = _b64(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+    mac = _b64(hmac.new(sign_key, body.encode("ascii"), "sha256").digest())
+    return f"{prefix}.{body}.{mac}"
+
+
+def _verify(sign_key: bytes, prefix: str, value) -> dict | None:
+    """Return the payload of a signed value, or None if it does not verify."""
+    if not isinstance(value, str):
+        return None
+    parts = value.split(".")
+    if len(parts) != 3 or parts[0] != prefix:
+        return None
+    try:
+        expected = hmac.new(sign_key, parts[1].encode("ascii"), "sha256").digest()
+        actual = _unb64(parts[2])
+        payload = json.loads(_unb64(parts[1]).decode("utf-8"))
+    except ValueError:
+        return None
+    if not hmac.compare_digest(expected, actual) or not isinstance(payload, dict):
+        return None
+    return payload
+
+
 class OAuthServer:
     """OAuth authorization server state for one bridge instance."""
 
     def __init__(self, public_url: str, approval_key: str, state_dir: str | Path):
         self.public_url = public_url.rstrip("/")
         self.approval_key = approval_key
+        # Domain-separated signing keys for the stateless client IDs
+        # and tokens, derived from the permanent approval key (the
+        # same construction ResidentChannel uses for its sign key).
+        self._client_sign_key = hmac.new(approval_key.encode("utf-8"),
+                                         b"muse-oauth-client-v1", "sha256").digest()
+        self._token_sign_key = hmac.new(approval_key.encode("utf-8"),
+                                        b"muse-oauth-token-v1", "sha256").digest()
         self.state_path = Path(state_dir) / "oauth_state.json"
         self._state = self._load()
 
@@ -129,13 +181,31 @@ class OAuthServer:
         uris = [u for u in (redirect_uris or []) if isinstance(u, str) and u]
         if not uris:
             return None
-        client_id = secrets.token_urlsafe(24)
-        self._state["clients"][client_id] = {"redirect_uris": uris, "created_at": _now()}
-        self._prune()
-        self._save()
+        # The client_id is a signed value embedding its redirect URIs,
+        # so registration needs no stored record and survives redeploys.
+        client_id = _sign(self._client_sign_key, "mc1",
+                          {"redirect_uris": uris, "iat": _now()})
         return {"client_id": client_id, "redirect_uris": uris,
                 "client_id_issued_at": _now(), "grant_types": ["authorization_code", "refresh_token"],
                 "response_types": ["code"], "token_endpoint_auth_method": "none"}
+
+    def _client_redirect_uris(self, client_id) -> list[str] | None:
+        """Redirect URIs for a client_id, or None if it is not accepted.
+
+        Stateless ``mc1.`` IDs verify by signature.  Random IDs stored
+        by the pre-stateless implementation are still accepted while
+        their record lasts, so a pairing in flight is not broken.
+        """
+        payload = _verify(self._client_sign_key, "mc1", client_id)
+        if payload is not None:
+            uris = payload.get("redirect_uris")
+            if isinstance(uris, list) and all(isinstance(u, str) for u in uris):
+                return uris
+            return None
+        entry = self._state["clients"].get(client_id or "")
+        if entry is None:
+            return None
+        return entry.get("redirect_uris") or []
 
     # -- authorization ------------------------------------------------------
     def authorize(self, params: dict, approval_key: str = "") -> tuple[str | None, str | None]:
@@ -148,11 +218,11 @@ class OAuthServer:
         set in the server environment.
         """
         client_id = params.get("client_id", "")
-        client = self._state["clients"].get(client_id)
-        if client is None:
+        redirect_uris = self._client_redirect_uris(client_id)
+        if redirect_uris is None:
             return None, "unauthorized_client"
         redirect_uri = params.get("redirect_uri", "")
-        if redirect_uri not in client["redirect_uris"]:
+        if redirect_uri not in redirect_uris:
             return None, "invalid_redirect_uri"
         if params.get("response_type") != "code":
             return None, "unsupported_response_type"
@@ -176,16 +246,15 @@ class OAuthServer:
 
     # -- token ------------------------------------------------------------
     def _issue_pair(self, client_id: str, scope: str) -> dict:
-        access = secrets.token_urlsafe(32)
-        refresh = secrets.token_urlsafe(32)
-        family = secrets.token_urlsafe(16)
+        # Access and refresh tokens are signed, self-validating values;
+        # nothing about them is stored, so they survive redeploys.
         now = _now()
-        self._state["access"][_hash(access)] = {
-            "client_id": client_id, "scope": scope, "expires": now + _ACCESS_TTL,
-            "family": family, "refresh_hash": _hash(refresh)}
-        self._state["refresh"][_hash(refresh)] = {
-            "client_id": client_id, "scope": scope, "expires": now + _REFRESH_TTL,
-            "family": family}
+        access = _sign(self._token_sign_key, "mo1", {
+            "client_id": client_id, "scope": scope, "kind": "access",
+            "iat": now, "exp": now + _ACCESS_TTL, "jti": secrets.token_urlsafe(16)})
+        refresh = _sign(self._token_sign_key, "mo1", {
+            "client_id": client_id, "scope": scope, "kind": "refresh",
+            "iat": now, "exp": now + _REFRESH_TTL, "jti": secrets.token_urlsafe(16)})
         return {"access_token": access, "token_type": "Bearer", "expires_in": _ACCESS_TTL,
                 "refresh_token": refresh, "scope": scope}
 
@@ -221,32 +290,34 @@ class OAuthServer:
     def _exchange_refresh(self, form: dict) -> tuple[dict | None, str | None]:
         if form.get("client_secret"):
             return None, "invalid_client"
-        refresh = form.get("refresh_token", "")
-        entry = self._state["refresh"].get(_hash(refresh))
-        if entry is None or entry["expires"] <= _now():
+        payload = _verify(self._token_sign_key, "mo1", form.get("refresh_token", ""))
+        if payload is None or payload.get("kind") != "refresh":
             return None, "invalid_grant"
-        if entry["client_id"] != form.get("client_id", ""):
+        if payload.get("exp", 0) <= _now():
             return None, "invalid_grant"
-        scope = form.get("scope") or entry["scope"]
-        if scope != entry["scope"]:
+        if payload.get("client_id") != form.get("client_id", ""):
+            return None, "invalid_grant"
+        scope = form.get("scope") or payload.get("scope")
+        if scope != payload.get("scope"):
             return None, "invalid_scope"
-        # Rotate: the presented refresh token (and its access tokens) die.
-        family = entry["family"]
-        del self._state["refresh"][_hash(refresh)]
-        for key in [k for k, v in self._state["access"].items() if v.get("family") == family]:
-            del self._state["access"][key]
-        pair = self._issue_pair(entry["client_id"], scope)
-        self._prune()
-        self._save()
-        return pair, None
+        # A fresh pair is issued, but statelessly the presented refresh
+        # token cannot be invalidated: it stays usable until its own
+        # expiry.  That is the accepted cost of surviving redeploys.
+        return self._issue_pair(payload["client_id"], scope), None
 
     def validate_access_token(self, token: str) -> bool:
-        entry = self._state["access"].get(_hash(token or ""))
-        if entry is None or entry["expires"] <= _now():
+        payload = _verify(self._token_sign_key, "mo1", token or "")
+        if payload is None or payload.get("kind") != "access":
             return False
-        return entry["scope"] == SCOPE
+        if payload.get("exp", 0) <= _now():
+            return False
+        return payload.get("scope") == SCOPE
 
     def revoke(self, token: str) -> bool:
+        # Stateless tokens have no server-side record to delete, so for
+        # them revocation is a no-op and they simply expire.  Any
+        # pre-stateless entries still in the state file are removed.
+
         found = False
         for table in ("access", "refresh"):
             key = _hash(token or "")
