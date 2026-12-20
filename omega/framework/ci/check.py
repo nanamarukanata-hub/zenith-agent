@@ -16,7 +16,7 @@ import tempfile
 
 FRAMEWORK = Path(__file__).resolve().parents[1]
 KEYS = (
-    "ZENITH_API_KEY", "ZENITH_BASE_URL", "ZENITH_PROVIDER", "ZENITH_MODEL",
+    "ZENITH_RUSTXNG_URL", "ZENITH_SEARCH_BACKEND", "ZENITH_API_KEY", "ZENITH_BASE_URL", "ZENITH_PROVIDER", "ZENITH_MODEL",
     "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY",
     "GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY",
     "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "LM_STUDIO_API_KEY",
@@ -81,6 +81,8 @@ def smoke(expect_arch=None, expect_python=None):
         run(zenith, "harness", "init", "--out", "task.json")
         run(zenith, "z7", "pack", "task.json", "--bytes", "--budget", "6000", "--out", "packet.txt")
         require("澪" in (cwd / "packet.txt").read_text(encoding="utf-8"), "Harness assets missing")
+        require(data(zenith, "/search", "offline preview")["executed"] is False,
+                "Search preview must remain offline")
         dashboard = data(zenith, "dashboard", "--json")
         require(dashboard["version"] == __version__ and len(dashboard["agents"]) == 6,
                 "Dashboard metadata or adapter coverage mismatch")

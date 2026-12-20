@@ -1,8 +1,12 @@
-# ZENITH Agent (0.12.0)
+# ZENITH Agent (0.13.0)
 
 An independently installable Python toolkit maintained in PROJECT OMEGA for offline
 validation, dependency ordering and reproducible exports of Agent Skills-style bundles.
 It does not require the Hermes runtime, an LLM account or API credentials.
+
+## RustXNG 検索
+
+[導入・日本語再ランキング・連携設計](SEARCH.md) ｜ RustXNG 起動後に `zenith /search "検索語" --execute` で検索。生成AIキーは不要です。調査モードは `zenith /deepresearch "質問" --backend rustxng --share-sources --execute` で利用できます。
 
 ## ZENITH 7 ハーネス
 
@@ -54,7 +58,7 @@ zenith workflow "READMEの誤字を修正" --cwd . --share-workspace --allow-edi
 - The base may end in `/chat/completions`. Remote requests require HTTPS, a bearer key and `--allow-billable`. Loopback HTTP permits a missing key. Check costs even for local gateways that forward requests. No probes, redirects, retries or automatic failover. The key is an environment variable, visible to child processes.
 - `--provider` overrides `ZENITH_PROVIDER`, which overrides automatic `custom` selection from `ZENITH_BASE_URL`. For built-ins, use their own key variable (e.g. `GROQ_API_KEY` for `groq`). `--model` overrides `ZENITH_MODEL`. With no API selection, native routing remains available. Explicit native agents and native commands still require their own installations.
 - Without `--execute` commands preview the plan. Text-only runs omit tool definitions. API council, `/swarm` and `/ultrareview` combine perspectives in one model response, without independent reviewers. Use `--share-workspace` only in a trusted directory. Tool use requires function calling support. API workflow uses one bounded tool session with self-review. Editing requires the three permissions/paths shown above and a new journal outside the workspace.
-- `agent`, `/code`, `research`, `interview` and `btw` share the provider selection. Existing sharing rules still apply. Web search in `/deepresearch` separately requires Tavily. Native OAuth, sessions and vendor-only features remain native.
+- `agent`, `/code`, `research`, `interview` and `btw` share the provider selection. Existing sharing rules still apply. Web search uses Tavily by default or RustXNG with `--backend rustxng`. Native OAuth, sessions and vendor-only features remain native.
 
 ## Zenith command center
 
@@ -443,7 +447,7 @@ zenith /compact "Find the audio sample rate" --file notes.md --budget 2048 --inc
 Commands default to planning where applicable. Use `--execute` and the relevant
 explicit sharing/permission switches for actual model calls, code, edits or search.
 `/ultrarebiw` is an alias of `/ultrareview`, a council of native CLI review agents.
-`/deepresearch` uses a bounded Tavily search, source excerpts, answer and separate
+`/deepresearch` uses bounded Tavily or RustXNG search, source excerpts, answer and separate
 verification pass with supported model APIs. It does not claim to run the hosted
 Google/Anthropic products or independently open every cited full page.
 
@@ -584,7 +588,7 @@ Deep Research now plans three bounded disjoint search tracks, deduplicates URLs,
 assigns stable evidence identifiers, and checks citation identifiers. User-defined
 tracks (up to five) may be used through `research` instead. Execute can issue an
 additional model planning call, up to five searches, synthesis and verification;
-`--extract` explicitly adds one bounded Tavily extraction request for up to five
+On Tavily, `--extract` explicitly adds one bounded Tavily extraction request for up to five
 already-retrieved URLs. Extracted chunks are not complete page proof.
 `--review-provider`, `--review-model`, and `--allow-cross-provider` permit an
 explicit additional review provider; sharing evidence with a second service

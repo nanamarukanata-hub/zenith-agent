@@ -72,7 +72,13 @@ def _citation_audit(text,valid):
             "note":"Identifier validation, not factual entailment."}
 
 def research(task,files,web,provider,model,allow_billable,verify=False,*,guidance="",skill=None,
-             tracks=(),plan_tracks=0,extract_pages=False,review_provider=None,review_model=None,cross=False):
+             tracks=(),plan_tracks=0,extract_pages=False,review_provider=None,review_model=None,cross=False,
+             backend="tavily",mode="hybrid",language="ja",engines=None,reranker=None):
+    if backend not in {"rustxng","tavily"}:raise ValueError("Invalid search backend")
+    if backend=="rustxng" and web:
+        from . import rustxng
+        rustxng.validate(mode,language,extract_pages,engines,reranker)
+        rustxng.endpoint()
     if (tracks or plan_tracks or extract_pages) and not web:raise ValueError("Tracks/extraction require web search")
     if tracks and plan_tracks:raise ValueError("Choose manual or model-planned research tracks")
     if review_provider and (not verify or (review_provider!=provider and not cross)):
@@ -87,25 +93,28 @@ def research(task,files,web,provider,model,allow_billable,verify=False,*,guidanc
         tracks=[task]
     local=compress(task,files,6000) if files else None
     # Distinct search tracks, stable IDs, explicit bounded source count.
-    sources={}
-    track_log=[]
-    for track in tracks:
-        returned=search(track);ids=[]
-        for row in returned:
-            url=row["url"]
-            if url not in sources:
-                if len(sources)>=8:continue
-                sources[url]={**row,"id":"W"+str(len(sources)+1),"status":"search-snippet","tracks":[]}
-            if track not in sources[url]["tracks"]:sources[url]["tracks"].append(track)
-            ids.append(sources[url]["id"])
-        track_log.append({"query":track,"sources":list(dict.fromkeys(ids))})
-    web_rows=list(sources.values())
-    if extract_pages and web_rows:
-        extracted=extract([x["url"] for x in web_rows[:5]],task[:350])
-        for row in web_rows[:5]:
-            if row["url"] in extracted:
-                row["excerpt"]=extracted[row["url"]];row["status"]="provider-extracted-chunks"
-            else:row["status"]="extraction-unavailable; search-snippet"
+    if backend=="rustxng" and web:
+        web_rows,track_log=rustxng.collect(tracks,mode,language,extract_pages,engines=engines,reranker=reranker,question=task)
+    else:
+        sources={}
+        track_log=[]
+        for track in tracks:
+            returned=search(track);ids=[]
+            for row in returned:
+                url=row["url"]
+                if url not in sources:
+                    if len(sources)>=8:continue
+                    sources[url]={**row,"id":"W"+str(len(sources)+1),"status":"search-snippet","tracks":[]}
+                if track not in sources[url]["tracks"]:sources[url]["tracks"].append(track)
+                ids.append(sources[url]["id"])
+            track_log.append({"query":track,"sources":list(dict.fromkeys(ids))})
+        web_rows=list(sources.values())
+        if extract_pages and web_rows:
+            extracted=extract([x["url"] for x in web_rows[:5]],task[:350])
+            for row in web_rows[:5]:
+                if row["url"] in extracted:
+                    row["excerpt"]=extracted[row["url"]];row["status"]="provider-extracted-chunks"
+                else:row["status"]="extraction-unavailable; search-snippet"
     # Bounded evidence with enough room for synthesis and review.
     evidence={"local":local["text"] if local else "", "search_results":[]}
     remaining=11500
@@ -130,6 +139,6 @@ def research(task,files,web,provider,model,allow_billable,verify=False,*,guidanc
             check=providers.query(review_provider or provider,review_model if review_provider else model,critique,allow_billable=allow_billable,max_tokens=2000)
             review_status="completed"
         else:review_status="skipped-budget"
-    return {"official_skill":skill,"track_log":track_log,"planner_usage":planner_usage,"source_count":len(evidence["search_results"]),
+    return {"backend":backend if web else None,"official_skill":skill,"track_log":track_log,"planner_usage":planner_usage,"source_count":len(evidence["search_results"]),
             "evidence":evidence,"synthesis":answer,"citation_audit":audit,"verification":check,"verification_status":review_status,
             "limitations":"Provider snippets or extracted chunks and supplied files; identifier checks and model review are not proof of full-page factual verification."}

@@ -1,3 +1,15 @@
+# ZENITH Agent 0.13.0 — 2026-12-20
+
+Linux x64 / Python 3.12: 163 tests and installed-wheel smoke passed.
+RustXNG v1.0.1 x86_64 GNU release verified against the GitHub asset digest
+bab1db0b2c769a1102efee41f71bded9518539f3155aa0c215b26556d571f8e9.
+A local json_engine fixture served three synthetic passages through the real binary.
+On a Japanese vocal sibilance question the relevant passage rose from third to
+first with the model and revision in SEARCH.md. All three reached ZENITH 7
+(451 o200k_base input tokens). This is a single integration case, not a relevance
+benchmark. External providers timed out in this environment; no live Web precision,
+generated answer quality or general speedup is claimed. See SEARCH.md for rollback.
+
 # ZENITH Agent 0.12.0 — 2026-12-20
 
 155 tests and installed wheel smoke passed on Linux x64 Python 3.12.
