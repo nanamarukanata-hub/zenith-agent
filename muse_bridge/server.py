@@ -299,8 +299,6 @@ def _authorize_form(params: dict) -> str:
         "Muse task tools. Only approve this page if you started the "
         "connection yourself.</p>"
         '<form method="post" action="/authorize">' + hidden +
-        '<label>Bridge approval key: '
-        '<input type="password" name="approval_key" required></label> '
         '<button type="submit">Allow access</button></form></body></html>')
 
 
