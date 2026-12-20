@@ -837,3 +837,33 @@ Public source references:
 Rollback: use the previous v0.6 source commit or wheel, and retain prior local
 queue snapshots and unmodified source checkouts. No Hermes runtime files or
 upstream root settings were changed.
+
+### 0.16.0 • Local decision review
+
+Run `zenith contra ./notes --headers` or `zenith /contra ./notes --strict --snapshot ./review-001`.
+The latter writes three private Markdown reports to a new directory outside the input.
+Never commit those reports. Exit 2 in strict mode means findings or skipped files. Inspect coverage even on success.
+Use YAML front matter with a stable key, e.g.
+
+```yaml
+---
+key: render-rate
+claim: 48000
+assumption: studio
+checked: 2026-12-01
+---
+```
+
+Optional work and world must match exactly (default both empty). For verified zenith-canon
+JSON records include source, key, value, from and optional exclusive until, then pass
+`--work demo --world canon --episode 12`. Undated claims do not expire.
+Age uses checked, default threshold 90 days (--days). GHOST compares values checked in
+the last 14 days with older ones. Differences are candidates, including numeric changes.
+Free text needs human or /contra-pass review. Only scan trusted local directories.
+Hidden paths, links and files over 512 KiB are excluded. No background scheduling.
+
+For Claude Code open this framework directory with its Python environment active.
+Project hooks scan notes at start, signal waits and run the framework tests on Stop
+(one retry). /spec and reviewer support UI prototyping and review. Model selection
+stays local. No MCP connection is added. To roll back, revert this feature commit
+and reinstall the previous framework build.
