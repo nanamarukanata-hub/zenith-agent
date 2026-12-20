@@ -1,5 +1,9 @@
 # Zenith Agent changelog
 
+## 0.15.1 — 2026-12-20
+
+- Add isolated local Mem0/Ruri worker and optional official Skills SDK discovery.
+
 ## 0.15.0 — 2026-12-20
 
 - Add zenith learn for scoped journals, opt-in discovery, Mem0 JSON import,
