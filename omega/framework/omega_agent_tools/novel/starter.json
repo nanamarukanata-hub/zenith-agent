@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "series": "潮待ちの灯",
+  "branch": "rescue",
+  "episode": 4,
+  "confirmed": 3,
+  "scope": {"harbor": 8, "sky": 2},
+  "pov": "sui",
+  "goal": "霧で航路を見失った郵便艇に、翠がたった一度の合図を送る。",
+  "stop": "沖から船笛が返ったところまで。艇の乗客は明かさない。",
+  "balance": "balanced",
+  "style": "日本語、三人称、常体。港で働く翠が聞き分ける音を距離の手がかりにする。",
+  "cast": {
+    "sui": {
+      "name": "翠", "voice": "私。年上にも海のことなら断言する。陸では敬語。",
+      "aim": "弟が乗ったかもしれない便を岸へ戻す",
+      "boundary": "乗客名簿を見せてほしいとは言えない",
+      "address": {"toma": "船長"}, "avoid": ["あたくし", "船長さん"]
+    },
+    "toma": {
+      "name": "冬馬", "voice": "俺。指図には理由を添える。緊急時には動詞が先。",
+      "aim": "救難艇を暗礁に近づけない",
+      "boundary": "弟のことを翠の前で断定しない",
+      "address": {"sui": "翠"}, "avoid": ["ですわ"]
+    }
+  },
+  "sources": {
+    "H1": {"kind": "official", "origin": "港編本編", "locator": "港編・第2章"},
+    "H2": {"kind": "archive", "origin": "別録の航海日誌", "locator": "航海日誌・二日目"},
+    "S1": {"kind": "official", "origin": "空編本編", "locator": "空編・第1章"},
+    "S2": {"kind": "archive", "origin": "設定集", "locator": "設定集・航法"},
+    "A1": {"kind": "approved", "origin": "作者", "locator": "分岐採用メモ"},
+    "F1": {"kind": "fan", "origin": "読者考察", "locator": "未確認メモ"}
+  },
+  "facts": [
+    {"id":"lamp","work":"harbor","key":"signal","from":2,"layer":"canon","value":"港の灯は白い。","refs":["H1","H2"],"known":["*"]},
+    {"id":"blue","work":"harbor","key":"signal","from":3,"layer":"if","branch":"rescue","value":"救難時だけ港の灯を青に切り替えられる。","refs":["A1"],"known":["*"]},
+    {"id":"fog","work":"sky","key":"sound","from":1,"layer":"canon","value":"霧の中で郵便艇は一度だけ船笛を鳴らす。","refs":["S1","S2"],"known":["sui","toma"]},
+    {"id":"late","work":"sky","key":"owner","from":3,"layer":"canon","value":"艇の持ち主は星読師。","refs":["S1","S2"],"known":["*"],"seal":["星読師"]},
+    {"id":"private","work":"harbor","key":"cargo","from":6,"layer":"canon","value":"積み荷は銀砂。","refs":["H1","H2"],"known":["toma"],"seal":["銀砂"]},
+    {"id":"guess","work":"sky","key":"rumor","from":1,"layer":"canon","value":"郵便艇は幽霊船だ。","refs":["F1"],"known":["*"],"seal":["幽霊船"]}
+  ],
+  "required": ["harbor/signal", "sky/sound"],
+  "stock": {"flare": 1, "distance_checked": 0},
+  "beats": [
+    {"id":"range","actor":"toma","action":"冬馬が反響を測り、暗礁の手前で錨を打つ。","gain":{"distance_checked":1},"marker":"錨"},
+    {"id":"call","actor":"sui","after":["range"],"requires":["harbor/signal"],"spend":{"distance_checked":1,"flare":1},"action":"翠が青い灯を一度だけ点ける。","marker":"青"},
+    {"id":"reply","actor":"sui","after":["call"],"requires":["sky/sound"],"action":"翠が沖の返事を聞き取る。","marker":"船笛"}
+  ],
+  "avoid": ["乗客名簿を開いた"],
+  "length": [80, 900]
+}

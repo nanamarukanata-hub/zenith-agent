@@ -19,6 +19,7 @@ harness = ["tiktoken>=0.7,<1"]
 mcp = ["mcp>=1.29,<2"]
 
 [project.scripts]
+zeyin-novel = "omega_agent_tools.novel.cli:main"
 omega-skills = "omega_agent_tools.cli:main"
 omega = "omega_agent_tools.orchestrator:main"
 zeyin = "omega_agent_tools.orchestrator:main"
@@ -28,4 +29,4 @@ zenith = "omega_agent_tools.orchestrator:main"
 include = ["omega_agent_tools*"]
 
 [tool.setuptools.package-data]
-omega_agent_tools = ["harness/*.json", "harness/*.md", "harness/*.txt", "harness/plugins/*.json", "official/*/*/*", "catalogs/*.json", "resource_catalogs/*.json"]
+omega_agent_tools = ["harness/*.json", "harness/*.md", "harness/*.txt", "harness/plugins/*.json", "official/*/*/*", "novel/*.json", "novel/*.md", "novel/LICENSE", "catalogs/*.json", "resource_catalogs/*.json"]
