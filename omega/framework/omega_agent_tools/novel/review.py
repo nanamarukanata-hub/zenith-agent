@@ -110,8 +110,10 @@ def blind(first, second, out):
     secrets.SystemRandom().shuffle(order)
     mapping = {}
     for name, (source, body) in zip("AB", order):
-        (review / f"{name}.txt").write_text(body, encoding="utf-8")
-        mapping[name] = dict(input=source, sha256=sha256(body.encode()).hexdigest())
+        # Preserve the input's exact newline bytes on Windows as well as POSIX.
+        payload = body.encode("utf-8")
+        (review / f"{name}.txt").write_bytes(payload)
+        mapping[name] = dict(input=source, sha256=sha256(payload).hexdigest())
     (directory / "key.json").write_text(json.dumps(mapping, indent=2), encoding="utf-8")
     (review / "ballot.md").write_text(
         "# 各軸で A・B・同等・保留 のいずれかを選び、本文位置と理由を記入\n\n" +
