@@ -441,6 +441,12 @@ def main(argv=None):
     # --json opt-in is consumed only before the command, never a native arg.
     json_requested = bool(argv and argv[0] == "--json")
     if json_requested: argv = argv[1:]
+    if argv and argv[0] in ("novel", "/novel-engine"):
+        from .novel.cli import main as novel_main
+        return novel_main(argv[1:])
+    if argv[:2] == ["/novel", "--scene"]:
+        from .novel.cli import main as novel_main
+        return novel_main(["plan", *argv[2:]])
     if argv and argv[0] in ("workspace","/workspace"):
         from .workspace import main as workspace_main
         return workspace_main(argv[1:])
@@ -508,6 +514,7 @@ def main(argv=None):
     sub.add_parser("contra", help="Review scoped Markdown claims offline")
     sub.add_parser("mem0", help="Local Mem0 add, search and list with Ruri")
     sub.add_parser("learn", help="Find skills, review outcomes and draft reusable methods")
+    sub.add_parser("novel", help="Offline scene planning, evidence and fiction review")
     sub.add_parser("recall", help="Private project and episode scoped evidence search")
     sub.add_parser("harness", help="ZEYIN 7 task pack, review and checkpoint (alias z7)")
     for action in sorted(ACTIONS|ZEYIN_ACTIONS):

@@ -1,4 +1,10 @@
-# ZEYIN Agent (0.14.0)
+# ZEYIN Agent
+
+## 小説制作
+
+[使い方・サンプル・各ホストへの導入](NOVEL.md) ｜ [5つの視点と25段階の分析、検証計画](NOVEL-DESIGN.md)
+
+`zeyin novel init scene.json` で架空のクロスオーバーを作成し、`zeyin novel plan scene.json` で参照時点と知識を照合する。実際の原稿は公開リポジトリの外に置く。
 
 ## ローカル検索と Muse VM
 
