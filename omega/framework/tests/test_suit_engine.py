@@ -201,6 +201,8 @@ class 失敗(SuitCase):
               "open('/tmp/x','a').close(); time.sleep(60)")
 
     def test_F06_F07_離れて目印も消した孫まで止まる(self):
+        if not stage.cgroup_ready():
+            self.skipTest("cgroup を作れない機械。目印を消した孫は数えられない（STOP_UNCONFIRMED になる試験で確かめる）")
         t0 = time.monotonic()
         r = self.stage([PY, "-c", self.LONELY], wall_s=1)
         self.assertLess(time.monotonic() - t0, 10)
@@ -227,15 +229,26 @@ class 失敗(SuitCase):
 
 
 class 停止と再開(SuitCase):
+    _cgroup = None
+
     def background(self, code):
         """別プロセスでエンジンを動かす。"""
         (self.tmp / "task.json").write_text(json.dumps(self.task()))
         return subprocess.Popen([PY, "-c", code], env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}, stdout=subprocess.PIPE, text=True)
 
+    def engine_cgroup(self) -> bool:
+        """別プロセスのエンジンが、段ごとの cgroup を作れるか。CI の runner のように、作れない機械がある。"""
+        if 停止と再開._cgroup is None:
+            p = self.background("from omega_agent_tools.engine.stage import cgroup_ready; print(cgroup_ready())")
+            停止と再開._cgroup = p.communicate(timeout=20)[0].strip() == "True"
+        return 停止と再開._cgroup
+
     ENGINE = ("import json,sys\nfrom omega_agent_tools.engine import run\nclass A:\n class verdict: value='allow'\n reasons=()\n"
               "e=run.Engine(resource=lambda w: A)\nr=e.start('team', json.load(open(%r)), principal='owner', allow_edits=True)\nprint(r, flush=True)\nprint(e.go(r,'owner'), flush=True)")
 
     def test_A03_止めたら十秒以内に子が0_続きから再開(self):
+        if not self.engine_cgroup():
+            self.skipTest("エンジンが cgroup を作れない機械。止めても確かめられず STOP_UNCONFIRMED になる（目印で止める試験で確かめる）")
         self.script(planner=[PLAN], implementer=['open("half.txt","w").write("書きかけ"); subprocess.Popen(["sleep","60"], start_new_session=True); time.sleep(60)', GOOD], reviewer=[PASS])
         p = self.background(self.ENGINE % str(self.tmp / "task.json"))
         run_id = p.stdout.readline().strip()
@@ -261,9 +274,10 @@ class 停止と再開(SuitCase):
             time.sleep(0.05)
         for f in home().glob("ledger.db*"):
             f.write_bytes(b"broken")
-        self.assertTrue(stop.stop(run_id)["confirmed"])
+        out = stop.stop(run_id)
+        self.assertEqual(out["confirmed"], self.engine_cgroup(), out)
         p.communicate(timeout=20)
-        self.assertEqual(stop.groups(run_id), [])
+        self.assertEqual((stop.groups(run_id), stop.marked(stop.unwatched(run_id))), ([], []))
 
     def test_A04_全体停止のあとは何も始まらない(self):
         stop.stop(None)
