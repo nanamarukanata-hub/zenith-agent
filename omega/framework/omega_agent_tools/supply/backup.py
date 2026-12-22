@@ -68,3 +68,55 @@ def run(ledger) -> dict:
         proof = _prove(Path(tmp, "ledger.db"))
     shutil.rmtree(stage, ignore_errors=True)
     return {"ok": proof["integrity"] and proof["chain"], "restored": proof, "where": cfg["repo"], "note": "同じ機械の中の退避は、機械の故障には効かない" if not cfg.get("offsite") else ""}
+
+
+def _members(tar, prefix: str):
+    """退避の中の ZEYIN_HOME の下だけを、相対の道筋にして返す。外へ出る道筋とリンクの先は採らない。"""
+    for m in tar.getmembers():
+        name = m.name.lstrip("/")
+        if name != prefix and not name.startswith(prefix + "/"):
+            continue
+        rel = name[len(prefix):].lstrip("/")
+        if not rel or rel.startswith("/") or ".." in Path(rel).parts:
+            continue
+        if (m.issym() or m.islnk()) and (os.path.isabs(m.linkname) or ".." in Path(m.linkname).parts):
+            continue
+        if not (m.isfile() or m.isdir() or m.issym()):
+            continue
+        m.name = rel
+        if m.issym():
+            m.mode = 0o777
+        yield m
+
+
+def restore(to: Path, snapshot: str = "latest") -> dict:
+    """最新（か指定）の退避から、ZEYIN_HOME を新しいフォルダへ戻す。今の ZEYIN_HOME にも既存のフォルダにも書かない。
+
+    戻したあと、台帳の写し（backup-staging/ledger.db）を ledger.db に置き、整合と監査の鎖を確かめる。
+    次に ZEYIN_HOME をそこへ向けて zeyin env plan を流せば、目録と保管庫から道具まで作り直せる。
+    """
+    import tarfile
+    cfg, to = config(), Path(to).expanduser().absolute()
+    if to.exists() and any(to.iterdir()):
+        raise BackupError(f"戻し先が空ではない。上書きはしない: {to}")
+    if to == home() or home() in to.parents:
+        raise BackupError("今の ZEYIN_HOME の中へは戻さない")
+    to.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory(prefix="zeyin-restore-", dir=to.parent) as tmp:
+        archive = Path(tmp) / "home.tar"
+        _restic(cfg, "dump", "--tag", "zeyin", "--archive", "tar", "--target", str(archive), snapshot, str(home()))
+        prefix = str(home()).lstrip("/")
+        with tarfile.open(archive) as tar:
+            members = list(_members(tar, prefix))
+            kw = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+            tar.extractall(to, members=members, **kw)
+    staged = to / "backup-staging" / "ledger.db"
+    proof = None
+    if staged.is_file():
+        os.replace(staged, to / "ledger.db")
+        shutil.rmtree(to / "backup-staging", ignore_errors=True)
+        proof = _prove(to / "ledger.db")
+    files = sum(1 for p in to.rglob("*") if p.is_file())
+    ok = bool(proof and proof["integrity"] and proof["chain"])
+    return {"ok": ok, "to": str(to), "snapshot": snapshot, "files": files, "ledger": proof,
+            "next": f"ZEYIN_HOME={to} zeyin env plan", "note": "" if proof else "退避に台帳の写しが無い"}

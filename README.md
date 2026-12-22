@@ -16,6 +16,14 @@ Linux (x86_64), Python 3.10 or newer, Git 2.30 or newer. Verifying a stop needs
 write access to cgroup v2; without it ZEYIN still runs and reports a stop as
 unconfirmed.
 
+```sh
+curl -fsSLO https://raw.githubusercontent.com/nanamarukanata-hub/zeyin-agent/zeyin-agent-v0.21.0/omega/framework/install.sh
+less install.sh   # read it first: it downloads one pinned release and checks it against SHA256SUMS
+sh install.sh     # installs into ~/.local/share/zeyin/venv; no sudo, no PATH or shell-file changes
+```
+
+Or by hand:
+
 1. Download the wheel (`.whl`) and `SHA256SUMS` from the
    [latest release](https://github.com/nanamarukanata-hub/zeyin-agent/releases).
 2. Check them with `sha256sum -c SHA256SUMS`. Install only if it says OK.
@@ -49,8 +57,8 @@ published. See [installation](omega/framework/docs/INSTALL.md).
 | You can stop it | `zeyin stop` confirms through cgroup v2 that no child is left, or says it could not |
 | Results are verified | tests or text checks (G1), then a reviewer from another model family (G2); `zeyin verify` recomputes without calling a model |
 | Your standard decides | reject anything; a rejection becomes a rule only after it is replayed against past accepted work |
-| Runs are reproducible | seats are pinned YAML with a card per version, binary, model and persona; `zeyin env` builds tools from a pinned manifest |
-| Permissions and audit | owner, pilot, bridge, scheduler and unknown origins; three approval tiers; one hash-chained ledger |
+| Runs are reproducible | seats are pinned YAML with a card per version, binary, model and persona; `zeyin env capture` writes down every tool on a machine (npm, uv, binaries by hash), `zeyin env apply` builds them again, and `zeyin backup restore` brings the suit's home back into a new folder |
+| Permissions and audit | owner, pilot, bridge, scheduler and unknown origins; three approval tiers; one hash-chained ledger; changes to the machine itself are refused from unknown origins and recorded |
 
 The 0.17 commands (`tui`, `dashboard`, `harness`, `/search` and the rest) are
 kept under `zeyin legacy`. ZEYIN Novel is under `zeyin novel`
@@ -58,7 +66,7 @@ kept under `zeyin legacy`. ZEYIN Novel is under `zeyin novel`
 
 ## Status
 
-0.20 is not 1.0. The second-day acceptance run and a third model family are
+0.21 is not 1.0. The second-day acceptance run and a third model family are
 still open. The new engine and its tests run on Linux only.
 
 ## Documentation

@@ -515,6 +515,22 @@ def cmd_dist(a) -> Out:
     return Out(got, exit=1 if got["states"]["不一致"] else 2 if got["states"]["照合不能"] else 0, text="  ".join(f"{k} {v}" for k, v in got["states"].items()))
 
 
+def machine_gate(what: str) -> dict:
+    """作業環境を変える前の判定（R-043・R-044）。断られたら何も変えない。"""
+    from ..engine.run import load
+    who = policy.principal()
+    d = policy.decide(load("governance/policy.yaml"), {"action": "machine.install", "principal": who, "profile": "machine"})
+    if d["decision"] != "allow":
+        raise PermissionError(f"{what} は断られた（{d['rule']}: {d['why']}。いまの発端: {who}）")
+    return {"principal": who, "authority": {"decision": d["decision"], "rule": d["rule"], "approval": d["approval"]}}
+
+
+def machine_event(gate: dict, ref: tuple, outcome: str) -> None:
+    ledger = Ledger()
+    with ledger.tx():
+        ledger.event("machine.changed", ref=ref, outcome=outcome, principal=gate["principal"], authority=gate["authority"])
+
+
 def cmd_env(a) -> Out:
     from ..supply import env
     if a.what in ("plan", "verify"):
@@ -525,17 +541,44 @@ def cmd_env(a) -> Out:
             return Out(got, exit=0 if got["ok"] else 1, outcome="pass" if got["ok"] else "fail", text=text + (f"\n\n必須の不足: {', '.join(got['bad'])}" if got["bad"] else "\n\n必須はそろっている") + (f"\n任意で無い物: {', '.join(got['optional_missing'])}" if got["optional_missing"] else ""))
         text += f"\n\n入れる物  {', '.join(x['id'] + ' ' + x['version'] for x in got['actions']) or 'なし'}" + "".join(f"\n入れられない  {b['id']}: {b['why']}" for b in got["blocked"]) + f"\n番号      {P('op', got['plan_digest'])}"
         return Out(got, outcome="preview", text=text, next=[{"command": "env apply", "args": ["--expect-plan", got["plan_digest"], "--execute"]}] if got["actions"] else [])
+    if a.what == "service":
+        from ..supply import services
+        gate = machine_gate("常駐の起こし直し") if a.execute else None
+        got = services.ensure(execute=a.execute)
+        if gate and got["did"] == "started":
+            machine_event(gate, ("service", "pueued", audit.digest(got["after"])), "started")
+        b = got["before"]
+        text = f"pueued  {b['state']}  pid {b['pid'] or '—'}  ソケット {'繋がる' if b['listening'] else '繋がらない'}  待ちの仕事 {b['waiting']}"
+        if got["did"] == "preview":
+            text += f"\n予行です。片付ける: {', '.join(got['would_remove']) or 'なし'}\n起こすには: zeyin env service --execute"
+        elif got["did"] == "started":
+            text += f"\n片付けた: {', '.join(got['removed']) or 'なし'}\n起こした: pid {got['after']['pid']}"
+        return Out(got, exit=0 if got["did"] in ("nothing", "started") else 1, outcome={"nothing": "ok", "started": "started"}.get(got["did"], "preview"), text=text,
+                   diagnostics=[] if got["did"] != "preview" else [{"class": "SPAWN_FAILED", "reason": "pueued が動いていない", "evidence": "socket", "next_action": "zeyin env service --execute"}])
     if a.what == "capture":
-        got = env.capture()
-        return Out(got, text=table([[r["id"], r["path"], (r["sha256"] or "")[:12]] for r in got["captured"]], ["目録に無い道具", "場所", "ハッシュ"]))
+        gate = machine_gate("目録への書き込み") if a.execute else None
+        got = env.capture(keep=a.keep, execute=a.execute)
+        if gate:
+            machine_event(gate, ("environment", "capture", audit.digest(got["captured"])), "captured")
+        rows = [[r["id"], r["method"], r.get("version") or "（ハッシュ）", ", ".join(b["name"] for b in r["bin"]), r.get("note", "")] for r in got["captured"]]
+        tail = (f"\n\n{got['file']} に足した: {', '.join(got['added']) or 'なし（全部書いてある）'}" + (f"\n保管庫へ写した: {got['kept']} 件" if got["kept"] else "")) if got["written"] else \
+            f"\n\n予行です。書くには: zeyin env capture{' --keep' if a.keep else ''} --execute"
+        bad = "".join(f"\n{P('bad', '壊れた起動子')}  {b['name']} → {b['to']}（{b['why']}）" for b in got["broken"])
+        return Out(got, exit=1 if got["broken"] else 0, outcome="captured" if got["written"] else "preview",
+                   text=table(rows, ["道具", "入れ方", "版", "起動子", "メモ"]) + bad + tail,
+                   diagnostics=[{"class": "SPAWN_FAILED", "reason": f"{b['name']} → {b['to']}", "evidence": "readlink", "next_action": "入れ直すか、起動子を外す"} for b in got["broken"]])
     if a.what == "rollback":
         if not a.id or not a.execute:
             raise Usage("戻す記録の番号と --execute を付ける")
+        gate = machine_gate("作業環境を戻すこと")
         got = env.rollback(a.id)
+        machine_event(gate, ("environment", a.id, audit.digest(got)), "rolled_back")
         return Out(got, exit=0 if not got["changed_since"] else 1, outcome="rolled_back", text=f"戻した {len(got['restored'])}・替えたあとに変わっていて触らなかった {len(got['changed_since'])}")
     if not a.execute or not a.expect_plan:
         raise Usage("入れるには --execute と、env plan で出た番号を --expect-plan に付ける")
+    gate = machine_gate("道具を入れること")
     got = env.apply(a.expect_plan, a.only, say=lambda s: print(s, file=sys.stderr))
+    machine_event(gate, ("environment", got["id"], a.expect_plan), "failed" if got["failed"] else "applied")
     return Out(got, exit=0 if not got["failed"] else 70, outcome="applied" if not got["failed"] else "failed", text=f"入れた: {', '.join(got['done']) or 'なし'}\n記録: {got['id']}（戻す: zeyin env rollback {got['id']} --execute）" + (f"\n{P('bad', '止まった')}: {got['failed']['id']} {got['failed']['why']}" if got["failed"] else ""))
 
 
@@ -559,6 +602,17 @@ def cmd_launchers(a) -> Out:
 
 def cmd_backup(a) -> Out:
     from ..supply import backup
+    if a.what == "restore":
+        if not a.to:
+            raise Usage("戻し先の新しいフォルダを --to に付ける")
+        if not a.execute:
+            return Out({"to": a.to, "snapshot": a.snapshot}, outcome="preview", text=f"予行です。{a.snapshot} の退避を {a.to} へ戻す（上書きはしない）。戻すには --execute")
+        gate = machine_gate("退避からの復元")
+        got = backup.restore(Path(a.to), a.snapshot)
+        machine_event(gate, ("backup", a.snapshot, audit.digest(got)), "restored" if got["ok"] else "failed")
+        proof = got["ledger"] or {}
+        return Out(got, exit=0 if got["ok"] else 70, outcome="restored" if got["ok"] else "failed",
+                   text=f"戻した: {got['to']}  ファイル {got['files']} 件\n台帳 {proof.get('events', '—')} 件・整合 {proof.get('integrity', '—')}・鎖 {proof.get('chain', '—')}\n次: {got['next']}" + (f"\n{got['note']}" if got["note"] else ""))
     got = backup.run(Ledger())
     return Out(got, exit=0 if got["ok"] else 70, outcome="done", text=f"退避して、復元で確かめた: 台帳 {got['restored']['events']} 件・整合 {got['restored']['integrity']}・鎖 {got['restored']['chain']}\n{got['note']}")
 
@@ -614,11 +668,17 @@ def cmd_doctor(a) -> Out:
         there = bool(path) and os.path.exists(path)
         version = seats.version_of(s) if there else None
         rows.append({"seat": n, "binary": there, "version": version, "expected": s["host"]["version"], "card": seats.card(s)[0], "expires": s["auth"]["expires"], "soon": bool(seats.expiring(s))})
+    from ..supply import env as machine, services
+    links = machine.bin_dir()
+    broken = sorted(p.name for p in links.iterdir() if p.is_symlink() and not p.exists()) if links.is_dir() else []
     data = {"seats": rows, "protected_ready": protected.ready(), "disk_free_gib": round(disk.free / 2**30, 1), "memory_available_mib": mem.get("MemAvailable", 0) // 1024 or None,
-            "stop_can_confirm": os.access("/sys/fs/cgroup", os.W_OK), "strong_approval": approval.signers().is_file(), "closed": stop.closed(), "home": str(home())}
+            "stop_can_confirm": os.access("/sys/fs/cgroup", os.W_OK), "strong_approval": approval.signers().is_file(), "closed": stop.closed(), "home": str(home()),
+            "broken_launchers": broken, "scheduler": services.state()["state"]}
     notes = [t for ok, t in ((data["protected_ready"], "保護対象に空欄がある。実際の案件は登録できない"), (data["stop_can_confirm"], "cgroup に書けない。停止を確かめられない"),
                              (data["strong_approval"], "強い確認の鍵が未登録。段3の操作は断る"), (not data["closed"], "全体停止中"),
-                             (data["memory_available_mib"] is None or data["memory_available_mib"] > 800, "空きメモリが少ない")) if not ok]
+                             (data["memory_available_mib"] is None or data["memory_available_mib"] > 800, "空きメモリが少ない"),
+                             (not broken, f"行き先の無い起動子: {', '.join(broken)}（zeyin env capture で見る）"),
+                             (data["scheduler"] != "dead", "予約の常駐 pueued が止まっている（zeyin env service --execute で起こす）")) if not ok]
     text = table([[r["seat"], "ある" if r["binary"] else "無い", r["version"] or "未確認", P.state(r["card"]), (P("wait", r["expires"]) if r["soon"] else r["expires"])] for r in rows], ["席", "実体", "版", "搭乗証", "認証の期限"])
     return Out(data, text=text + f"\n\n空き  ディスク {data['disk_free_gib']} GiB・メモリ {data['memory_available_mib']} MiB" + "".join(f"\n{P('wait', '[注意]')} {n}" for n in notes))
 
@@ -719,10 +779,12 @@ COMMANDS = {
     "brain": ("調べる", "記憶を引く・候補を入れる・認める", "query 語… --domain D | propose | inbox | review ID --yes|--no | stats | canary | export",
               _args(arg("what", choices=["query", "propose", "inbox", "review", "stats", "canary", "export"]), arg("terms", nargs="*"), arg("--domain", choices=["coding", "writing"]), arg("--work"), arg("--branch"), arg("--at"), arg("--kind", default="fact", choices=["fact", "decision", "procedure", "state"]), arg("--body"), arg("--source"), arg("--quote"), F("--yes"), F("--no"), arg("--to")), cmd_brain, "0  2 引けない", "zeyin brain query 停止 stop --domain coding", "team-research"),
     "doctor": ("調べる", "席の実体・版・搭乗証・期限と、機械の空きを見る", "", _args(), cmd_doctor, "0", "zeyin doctor", "env verify"),
-    "env": ("構築", "作業環境を、目録どおりに作る・照合する・戻す", "plan | apply --execute --expect-plan D | verify | rollback ID --execute | capture",
-            _args(arg("what", choices=["plan", "apply", "verify", "rollback", "capture"]), arg("id", nargs="?"), arg("--only", action="append"), F("--execute"), arg("--expect-plan")), cmd_env, "0  1 目録と違う  70 途中で止まった", "zeyin env plan", "doctor, launchers"),
+    "env": ("構築", "作業環境を、目録どおりに作る・照合する・戻す・写し取る", "plan | apply --execute --expect-plan D | verify | rollback ID --execute | capture [--keep] [--execute] | service [--execute]",
+            _args(arg("what", choices=["plan", "apply", "verify", "rollback", "capture", "service"]), arg("id", nargs="?"), arg("--only", action="append"), F("--execute"), arg("--expect-plan"), F("--keep")), cmd_env, "0  1 目録と違う  70 途中で止まった", "zeyin env plan", "doctor, launchers"),
     "launchers": ("構築", "起動子をまとめて切り替える・戻す", "plan | switch --execute --expect-plan D | restore ID --execute", _args(arg("what", choices=["plan", "switch", "restore"]), arg("id", nargs="?"), F("--execute"), arg("--expect-plan")), cmd_launchers, "0  70 失敗して全部戻した", "zeyin launchers plan", "env"),
-    "backup": ("構築", "台帳と記録を退避し、復元して確かめる", "", _args(), cmd_backup, "0  70 復元できない", "zeyin backup", "audit"),
+    "backup": ("構築", "台帳と記録を退避し、復元して確かめる。退避から新しいフォルダへ戻す", "[run] | restore --to DIR [--snapshot ID] --execute",
+               _args(arg("what", nargs="?", default="run", choices=["run", "restore"]), arg("--to"), arg("--snapshot", default="latest"), F("--execute")), cmd_backup,
+               "0  70 復元できない", "zeyin backup", "audit, env"),
     "catalog": ("供給", "資産の目録を作り直す・照合する", "build | check | skills [--source DIR] [--lock]", _args(arg("what", choices=["build", "check", "skills"]), arg("--source"), F("--lock")), cmd_catalog, "0  1 ずれている", "zeyin catalog check", "dist"),
     "dist": ("供給", "スキルの束を作る・照合する・受領を記録する", "build --target T --source DIR | verify --source 束 [--deployed DIR] | receipt --target T --bundle B",
              _args(arg("what", choices=["build", "verify", "receipt"]), arg("--target"), arg("--source"), arg("--vessel", default="plain", choices=["plain", "claude", "chatgpt"]), F("--split"), arg("--deployed"), arg("--bundle")), cmd_dist, "0  1 不一致  2 照合不能", "zeyin dist build --target chatgpt --source skills --vessel chatgpt", "catalog"),

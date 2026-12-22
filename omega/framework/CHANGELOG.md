@@ -1,5 +1,17 @@
 # ZEYIN Agent changelog
 
+## 0.21.0 — 2026-12-22
+
+`zeyin env` can now write down a whole machine and build it again.
+
+- `zeyin env capture` reads the machine and proposes a manifest line for every tool that is not in it: npm packages (pnpm shims included) and `uv tool` packages by name and version, read from package.json or dist-info without running anything; other executables pinned by SHA-256. Seat binaries outside `~/.local/bin` (from `ZEYIN_HOME/seats`) get their place in `at:`. `--execute` writes `ZEYIN_HOME/environment.yaml` and keeps a copy of the old file; `--keep` copies binaries that have no download source into `ZEYIN_HOME/store`.
+- New install methods: `uv` (PyPI, pinned, built in its own version folder) and `local` (from the store, hash-checked). `present` tools can be pinned by hash alone. `check: meta` reads versions from package metadata.
+- Broken launchers (symlinks with no target) are reported by `env capture` (exit 1, `SPAWN_FAILED`) and `zeyin doctor`.
+- `zeyin backup restore --to DIR --execute` restores `ZEYIN_HOME` from the latest Restic snapshot into a new folder, never over an existing one, and checks the restored ledger's integrity and audit chain. With the manifest and the store in the backup, `ZEYIN_HOME=DIR zeyin env plan` shows how to rebuild the tools as well.
+- `zeyin env service` finds a dead `pueued`, removes its stale pid file and socket after checking that nobody owns them, and starts it again. It refuses when tasks are still waiting, because they would start unseen. `zeyin doctor` reports a stopped scheduler.
+- New action `machine.install` for every command that changes the machine (`env apply`, `env rollback`, `env capture --execute`, `env service --execute`, `backup restore --execute`): unknown origins are refused (R-043), owner and pilot are allowed (R-044), and each writes `machine.changed` to the ledger.
+- `install.sh` installs a pinned release into its own virtual environment after checking it against the release's `SHA256SUMS`. It does not use sudo or touch PATH or shell start-up files.
+
 ## 0.20.1 — 2026-12-22
 
 - Fix: `zeyin stop` said "confirmed" when a stage had run outside cgroup, because it found no group and counted nothing left. A stage that cannot get its own cgroup now leaves a mark in its run folder; `zeyin stop` stops those processes by their stage marker and reports "unconfirmed". It still uses only files and `/proc`, so it works with a broken ledger.

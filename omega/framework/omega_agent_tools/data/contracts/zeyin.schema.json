@@ -861,6 +861,7 @@
             "dist.delivered",
             "dist.verified",
             "governance.changed",
+            "machine.changed",
             "card.issued",
             "card.revoked",
             "checkpoint.signed",
@@ -1573,7 +1574,8 @@
               "protected.touch",
               "secret.read",
               "run.stop",
-              "stop.release"
+              "stop.release",
+              "machine.install"
             ]
           },
           "minItems": 1
@@ -1628,7 +1630,8 @@
               "protected.touch",
               "secret.read",
               "run.stop",
-              "stop.release"
+              "stop.release",
+              "machine.install"
             ]
           }
         },
@@ -1684,7 +1687,8 @@
             "protected.touch",
             "secret.read",
             "run.stop",
-            "stop.release"
+            "stop.release",
+            "machine.install"
           ]
         },
         "scope": {

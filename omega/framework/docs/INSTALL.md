@@ -2,9 +2,11 @@
 
 Linux（x86_64）、Python 3.10 以上、Git 2.30 以上。停止を最後まで確かめるには、cgroup v2 に書ける権限が要る（無くても動くが、停止は「未確認」と出る）。
 
+`sh install.sh` が次の1〜3をまとめて行う（版は固定。`ZEYIN_VERSION` で替える。PATH・シェルの設定・sudo には触れない）。
+
 1. リリースのページから、配布物（`.whl`）と `SHA256SUMS` を同じフォルダに取る。
 2. `sha256sum -c SHA256SUMS` が OK になることを確かめる。違っていたら、入れない。
-3. 専用の仮想環境を作り、確かめたファイルを入れる。
+3. 専用の仮想環境（既定は `~/.local/share/zeyin/venv`）を作り、確かめたファイルを入れる。
 4. 起動子を `~/.local/bin` に置き、`zeyin selfcheck` が通ることを見る。
 
 ## 作業環境ごと作る
@@ -17,6 +19,48 @@ zeyin env verify
 
 道具は `~/.zeyin-agent/tools/<名前>/<版>/` に入り、`~/.local/bin` の起動子だけが替わる。`zeyin env rollback <記録> --execute` で、替える前に戻る。
 自分の機械だけの道具は `~/.zeyin-agent/environment.yaml` に足す。
+
+### いまの機械を写し取る
+
+```sh
+zeyin env capture                    # 目録に無い道具を、入れ方・版・ハッシュ付きの行にして見せる。何も変えない
+zeyin env capture --keep --execute   # ~/.zeyin-agent/environment.yaml に足し、配布元の無い実行ファイルを保管庫へ写す
+```
+
+入れ方は道筋から見分ける。npm の包み（pnpm の shim を含む）と uv tool は、包みの記録から版を読み、何も動かさない。
+それ以外の実行ファイルは `present`（ハッシュで固定）になり、`--keep` を付けると `local`（`~/.zeyin-agent/store` に写した物から戻す）になる。
+席の定義（`~/.zeyin-agent/seats`）が `~/.local/bin` の外の実体を使っていれば、その場所を `at` に書く。
+行き先の無い起動子は「壊れた起動子」として出し、終了コード 1 を返す。
+
+| 入れ方 | 何から入れるか | 照合 |
+|---|---|---|
+| `archive` / `binary` | GitHub の配布物 | 配布物と実行ファイルの SHA-256 |
+| `npm` | npm の版を固定 | 版（`check: meta` なら package.json から） |
+| `uv` | PyPI の版を固定し、`uv tool` で版のフォルダへ | 版（dist-info から） |
+| `local` | `~/.zeyin-agent/store/sha256/<ハッシュ>` | 実行ファイルの SHA-256 |
+| `present` | 入れない（イメージや手で用意する物） | 版か SHA-256 |
+
+### 退避から作り直す
+
+```sh
+zeyin backup                                        # ~/.zeyin-agent を Restic へ退避し、台帳を取り出して確かめる
+zeyin backup restore --to ~/zeyin-restored --execute # 新しいフォルダへ戻す。既存のフォルダには書かない
+ZEYIN_HOME=~/zeyin-restored zeyin env plan          # 目録と保管庫から、道具まで作り直す差を見る
+```
+
+退避には `environment.yaml` と保管庫が入るので、配布元の無い実行ファイルも戻せる。戻した台帳は、整合と監査の鎖を確かめてから使う。
+
+### 常駐
+
+```sh
+zeyin env service             # 予約の常駐（pueued）の状態。死んでいれば、片付ける物を見せる
+zeyin env service --execute   # 古い番号ファイルとソケットを片付けて起こし直す。待ちの仕事が残っていれば起こさない
+```
+
+起動時の復旧からは `zeyin env service --execute` を1行呼ぶ。
+
+`env apply`・`env rollback`・`env capture --execute`・`env service --execute`・`backup restore --execute` は、作業環境を変える操作（`machine.install`）。
+出どころの分からない依頼（端末でも `ZEYIN_PRINCIPAL` でもない）は断り（R-043）、本人と搭乗者だけが動かせる（R-044）。どれも台帳に `machine.changed` を残す。
 
 ## この機械だけの設定
 

@@ -15,6 +15,7 @@ profiles:
   research: [run.preview, run.execute, workspace.read, network.fetch, brain.read, brain.propose, provider.share, provider.spend]
   rp:       [run.preview, run.execute, brain.read, brain.propose, provider.share, provider.spend]
   release:  [run.preview, dist.build, dist.deliver, repo.push, release.promote]
+  machine:  [run.preview, machine.install]
 
 # visibility_ready の決め方（push 先ごとに、エンジンが毎回計算する）
 #   push 先が公開   … 積む物が属する資産が、すべて visibility: public のとき true
@@ -24,7 +25,7 @@ rules:
   - {id: R-001, effect: allow, action: [run.stop], when: {}, why: 止めるのは誰でもできる}
 
   # --- 拒否 ---
-  - {id: R-043, effect: deny, action: [run.execute, workspace.read, workspace.write, command.exec, network.fetch, provider.share, provider.spend, brain.read, brain.propose, brain.accept, dist.build, dist.deliver, repo.push, release.promote, visibility.change, governance.edit, protected.touch, secret.read, stop.release], when: {principal: unknown}, why: 出どころの分からない依頼は、予行と停止だけ}
+  - {id: R-043, effect: deny, action: [run.execute, workspace.read, workspace.write, command.exec, network.fetch, provider.share, provider.spend, brain.read, brain.propose, brain.accept, dist.build, dist.deliver, repo.push, release.promote, visibility.change, governance.edit, protected.touch, secret.read, stop.release, machine.install], when: {principal: unknown}, why: 出どころの分からない依頼は、予行と停止だけ}
   - {id: R-010, effect: deny, action: [protected.touch], when: {}, why: 守る対象（ZEYIN_HOME/protected.yaml）には触らない}
   - {id: R-011, effect: deny, action: [secret.read], when: {}, why: 秘密は搭乗者にもログにも渡さない}
   - {id: R-012, effect: deny, action: [brain.read, brain.propose], when: {domain: coding, resource_domain: writing}, why: 執筆の記憶をコーディングへ混ぜない}
@@ -56,3 +57,4 @@ rules:
   - {id: R-039, effect: allow, action: [dist.build], when: {}, why: 生成は手元だけで終わる}
   - {id: R-040, effect: allow, action: [brain.accept], when: {principal: owner}, why: 記憶に入れるかはオーナーが決める}
   - {id: R-041, effect: allow, action: [run.execute], when: {card: provisional, needs: [propose], target_kind: disposable}, why: 適合試験がそろう M5 までの仮の搭乗証。使い捨てリポジトリに限る}
+  - {id: R-044, effect: allow, action: [machine.install], when: {principal: [owner, pilot]}, why: 作業環境の目録どおりの道具を、ハッシュを照合して入れる・戻す・写し取る。台帳に残す。Bridge と予約からは動かさない}
