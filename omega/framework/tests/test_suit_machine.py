@@ -181,6 +181,10 @@ class 作業環境の権限(SuitCase):
     def test_不明は断り_本人と搭乗者だけが変えられる(self):
         got = {who: (d["decision"], d["rule"]) for who in policy.PRINCIPALS for d in [self.decide(who)]}
         self.assertEqual(got, {"owner": ("allow", "R-044"), "pilot": ("allow", "R-044"), "bridge": ("deny", "DEFAULT"), "scheduler": ("deny", "DEFAULT"), "unknown": ("deny", "R-043")})
+        start = {who: (d["decision"], d["rule"]) for who in policy.PRINCIPALS
+                 for d in [policy.decide(load("governance/policy.yaml"), {"action": "machine.service", "principal": who, "profile": "machine"})]}
+        self.assertEqual(start, {"owner": ("allow", "R-045"), "pilot": ("allow", "R-045"), "scheduler": ("allow", "R-045"), "bridge": ("deny", "DEFAULT"), "unknown": ("deny", "R-043")},
+                         "予約（起動時の単位）は常駐を起こすだけ。道具は入れられない")
 
     def cli(self, *argv, principal=None):
         env_vars = {k: v for k, v in os.environ.items() if k != "ZEYIN_PRINCIPAL"} | {"PYTHONPATH": ROOT, "ZEYIN_BIN": str(self.tmp / "local-bin")}
@@ -405,6 +409,28 @@ class 常駐(SuitCase):
         with self.assertRaises(env.EnvError):
             services.ensure(execute=True)
         self.assertTrue((self.dir / "pueue.pid").exists())
+
+    def test_起動時の単位を書き_同じなら何もせず_外せる(self):
+        os.environ["ZEYIN_SYSTEMD_DIR"] = str(self.tmp / "systemd")
+        os.environ["SOME_API_KEY"] = "not-a-real-value-for-the-test"
+        (self.tmp / "systemd").mkdir()
+        calls = []
+        with mock.patch.object(services, "_systemctl", side_effect=lambda *a: calls.append(a)):
+            preview = services.boot("/opt/z/bin/zeyin")
+            self.assertEqual((preview["did"], (self.tmp / "systemd" / services.UNIT).exists(), calls), ("preview", False, []))
+            text = preview["text"]
+            self.assertIn("ExecStart=/opt/z/bin/zeyin env service --execute --plain", text)
+            self.assertIn("Environment=ZEYIN_PRINCIPAL=scheduler", text)
+            self.assertIn("RemainAfterExit=yes", text)
+            self.assertNotIn("SOME_API_KEY", text, "環境は決めた名前だけ写す")
+            self.assertEqual(services.boot("/opt/z/bin/zeyin", execute=True)["did"], "written")
+            self.assertEqual(calls, [("daemon-reload",), ("enable", services.UNIT)])
+            self.assertEqual(services.boot("/opt/z/bin/zeyin", execute=True)["did"], "nothing")
+            self.assertEqual(services.boot("/opt/z/bin/zeyin", execute=True, remove=True)["did"], "removed")
+        self.assertFalse((self.tmp / "systemd" / services.UNIT).exists())
+        self.assertEqual(calls[-2:], [("disable", services.UNIT), ("daemon-reload",)])
+        kept = list((paths.home() / "state" / "env").glob("*-boot/" + services.UNIT))
+        self.assertEqual(len(kept), 1, "外す前の単位は記録に残す")
 
     def test_古い物を片付けて起こし_繋がるまで待つ(self):
         executable(self.tmp / "local-bin" / "pueued", b"#!/bin/sh\n")

@@ -1,5 +1,12 @@
 # ZEYIN Agent changelog
 
+## 0.23.0 — 2026-12-23
+
+The scheduler comes back after a reboot.
+
+- `zeyin env service --boot [--remove] [--execute]` writes, enables or removes a systemd unit (`zeyin-scheduler.service`) that runs `zeyin env service --execute` at every boot, so the scheduler comes back after a restart. The unit copies only named settings (HOME, ZEYIN_HOME, PATH, XDG data and config folders) and runs as the `scheduler` origin. The previous unit is kept.
+- New action `machine.service` (start the scheduler and nothing else): owner, pilot and scheduler may (R-045), unknown origins may not (R-043). `env service --execute` now asks for this instead of `machine.install`, which the scheduler still cannot do.
+
 ## 0.22.1 — 2026-12-23
 
 - Fixed: `zeyin dist deliver --execute` was checked against `machine.install` and so skipped R-022, which requires the owner's approval to rewrite a distribution target. It now decides `dist.deliver`: without an approval for that target and that exact plan it stops with exit 11 (NEEDS_APPROVAL), changes nothing and prints the `zeyin approve --action dist.deliver --scope T --sha256 D` command. An approval is used once and recorded with the delivery. The preview prints the plan's number; a delivery refuses to run if the source or the target changed after it. `dist rollback` (back to how it was) stays under `machine.install`.

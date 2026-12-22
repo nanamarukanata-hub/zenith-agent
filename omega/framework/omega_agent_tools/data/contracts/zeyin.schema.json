@@ -1575,7 +1575,8 @@
               "secret.read",
               "run.stop",
               "stop.release",
-              "machine.install"
+              "machine.install",
+            "machine.service"
             ]
           },
           "minItems": 1
@@ -1631,7 +1632,8 @@
               "secret.read",
               "run.stop",
               "stop.release",
-              "machine.install"
+              "machine.install",
+            "machine.service"
             ]
           }
         },
@@ -1688,7 +1690,8 @@
             "secret.read",
             "run.stop",
             "stop.release",
-            "machine.install"
+            "machine.install",
+          "machine.service"
           ]
         },
         "scope": {

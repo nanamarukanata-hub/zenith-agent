@@ -3,6 +3,8 @@
   state  … 番号ファイル・プロセス・ソケットを見て、動いている／死んでいる（古い番号ファイルとソケットが残る）／無い を出す
   ensure … 死んでいれば、古い物が本当に死んでいるかを確かめてから片付け、起こし直し、ソケットに繋がるまで待つ。
            待ちの仕事が残っていれば起こし直さない（人が見ないまま動き出すため）。動いていれば何もしない。
+  boot   … 起動のたびに ensure を呼ぶ systemd の単位（zeyin-scheduler.service）を書く・有効にする・外す。
+           単位は ZEYIN_PRINCIPAL=scheduler で `zeyin env service --execute` を呼ぶ。scheduler に許すのは machine.service（起こすだけ）。
 起動時の復旧からは `zeyin env service --execute` を1行呼べばよい。sudo は使わない。
 """
 from __future__ import annotations
@@ -119,3 +121,62 @@ def ensure(execute: bool = False, wait: float = 10.0) -> dict:
     if after["state"] != "running":
         raise EnvError(f"起こしたが、{wait:.0f} 秒待ってもソケットに繋がらない")
     return {"did": "started", "removed": stale, "before": before, "after": after}
+
+
+UNIT = "zeyin-scheduler.service"
+
+
+def unit_dir() -> Path:
+    return Path(os.environ.get("ZEYIN_SYSTEMD_DIR") or "/etc/systemd/system")
+
+
+def unit_text(zeyin: str) -> str:
+    """いまの置き場（HOME・ZEYIN_HOME・XDG）のまま、起動のたびに常駐を確かめる単位。値は環境から写し、秘密は入れない。"""
+    from ..engine.paths import home
+    keep = {"HOME": str(Path.home()), "ZEYIN_HOME": str(home()), "ZEYIN_PRINCIPAL": "scheduler",
+            "PATH": f"{bin_dir()}:/usr/local/bin:/usr/bin:/bin"}
+    for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "ZEYIN_BIN"):  # XDG_RUNTIME_DIR は渡さない（起動時に無く、ソケットの場所が変わるため）
+        if os.environ.get(name):
+            keep[name] = os.environ[name]
+    env = "".join(f"Environment={k}={v}\n" for k, v in keep.items())
+    return ("[Unit]\nDescription=ZEYIN: start the task scheduler (pueued) after boot\nAfter=local-fs.target\n\n"
+            "[Service]\nType=oneshot\n# pueued は自分で常駐する。単位を「動作中」のまま残し、起こした常駐を止めないため\nRemainAfterExit=yes\n"
+            f"{env}ExecStart={zeyin} env service --execute --plain\nTimeoutStartSec=60\n\n[Install]\nWantedBy=multi-user.target\n")
+
+
+def _systemctl(*args) -> None:
+    tool = shutil.which("systemctl")
+    if not tool:
+        raise EnvError("systemctl が無い。この機械は systemd で起動していない")
+    done = subprocess.run([tool, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    if done.returncode:
+        raise EnvError(f"systemctl {' '.join(args)} 終了コード {done.returncode}: {done.stderr.strip()[-200:]}")
+
+
+def boot(zeyin: str, execute: bool = False, remove: bool = False) -> dict:
+    """起動時に常駐を確かめる単位を書く（remove なら外す）。前の単位は記録に残す。"""
+    from datetime import datetime
+    from ..engine.paths import home
+    path = unit_dir() / UNIT
+    want = None if remove else unit_text(zeyin)
+    now = path.read_text(encoding="utf-8") if path.exists() else None
+    if now == want:
+        return {"did": "nothing", "path": str(path), "text": want}
+    if not execute:
+        return {"did": "preview", "path": str(path), "text": want, "before": now, "would": "remove" if remove else "write"}
+    if now is not None:
+        keep = home() / "state" / "env" / datetime.now().strftime("%Y%m%d-%H%M%S-boot")
+        keep.mkdir(parents=True, exist_ok=True, mode=0o700)
+        (keep / UNIT).write_text(now, encoding="utf-8")
+    if remove:
+        _systemctl("disable", UNIT)
+        path.unlink()
+        _systemctl("daemon-reload")
+        return {"did": "removed", "path": str(path), "text": None}
+    temp = path.with_name(f".{UNIT}.new")
+    temp.write_text(want, encoding="utf-8")
+    temp.chmod(0o644)
+    os.replace(temp, path)
+    _systemctl("daemon-reload")
+    _systemctl("enable", UNIT)
+    return {"did": "written", "path": str(path), "text": want}

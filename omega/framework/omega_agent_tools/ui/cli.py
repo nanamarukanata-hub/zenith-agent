@@ -560,11 +560,11 @@ def cmd_dist(a) -> Out:
     return Out(got, exit=1 if got["states"]["不一致"] else 2 if got["states"]["照合不能"] else 0, text="  ".join(f"{k} {v}" for k, v in got["states"].items()))
 
 
-def machine_gate(what: str) -> dict:
-    """作業環境を変える前の判定（R-043・R-044）。断られたら何も変えない。"""
+def machine_gate(what: str, action: str = "machine.install") -> dict:
+    """作業環境を変える前の判定（R-043・R-044。常駐を起こすだけなら machine.service と R-045）。断られたら何も変えない。"""
     from ..engine.run import load
     who = policy.principal()
-    d = policy.decide(load("governance/policy.yaml"), {"action": "machine.install", "principal": who, "profile": "machine"})
+    d = policy.decide(load("governance/policy.yaml"), {"action": action, "principal": who, "profile": "machine"})
     if d["decision"] != "allow":
         raise PermissionError(f"{what} は断られた（{d['rule']}: {d['why']}。いまの発端: {who}）")
     return {"principal": who, "authority": {"decision": d["decision"], "rule": d["rule"], "approval": d["approval"]}}
@@ -598,9 +598,22 @@ def cmd_env(a) -> Out:
             return Out(got, exit=0 if got["ok"] else 1, outcome="pass" if got["ok"] else "fail", text=text + (f"\n\n必須の不足: {', '.join(got['bad'])}" if got["bad"] else "\n\n必須はそろっている") + (f"\n任意で無い物: {', '.join(got['optional_missing'])}" if got["optional_missing"] else ""))
         text += f"\n\n入れる物  {', '.join(x['id'] + ' ' + x['version'] for x in got['actions']) or 'なし'}" + "".join(f"\n入れられない  {b['id']}: {b['why']}" for b in got["blocked"]) + f"\n番号      {P('op', got['plan_digest'])}"
         return Out(got, outcome="preview", text=text, next=[{"command": "env apply", "args": ["--expect-plan", got["plan_digest"], "--execute"]}] if got["actions"] else [])
+    if a.what == "service" and a.boot:
+        from ..supply import services
+        # PATH の zeyin は旧い起動子のことがある。いま動いている環境（install.sh の venv）の zeyin だけを単位に書く
+        zeyin = shutil.which("zeyin", path=str(Path(sys.executable).parent))
+        if not zeyin:
+            raise Usage(f"{Path(sys.executable).parent} に zeyin が無い。install.sh で入れた zeyin から呼ぶ")
+        gate = machine_gate("起動時の単位") if a.execute else None
+        got = services.boot(zeyin, execute=a.execute, remove=a.remove)
+        if gate and got["did"] in ("written", "removed"):
+            machine_event(gate, ("service", services.UNIT, audit.digest(got["text"] or "")), got["did"])
+        text = {"nothing": f"{got['path']} は、もうこの中身", "written": f"書いて有効にした: {got['path']}", "removed": f"外した: {got['path']}",
+                "preview": f"予行です。{'外す' if a.remove else '書いて有効にする'}: {got['path']}\n実行するには --execute"}[got["did"]]
+        return Out(got, outcome={"preview": "preview", "nothing": "ok"}.get(got["did"], got["did"]), text=(got["text"] or "") + "\n" + text)
     if a.what == "service":
         from ..supply import services
-        gate = machine_gate("常駐の起こし直し") if a.execute else None
+        gate = machine_gate("常駐の起こし直し", "machine.service") if a.execute else None
         got = services.ensure(execute=a.execute)
         if gate and got["did"] == "started":
             machine_event(gate, ("service", "pueued", audit.digest(got["after"])), "started")
@@ -877,8 +890,8 @@ COMMANDS = {
     "brain": ("調べる", "記憶を引く・候補を入れる・認める", "query 語… --domain D | propose | inbox | review ID --yes|--no | stats | canary | export",
               _args(arg("what", choices=["query", "propose", "inbox", "review", "stats", "canary", "export"]), arg("terms", nargs="*"), arg("--domain", choices=["coding", "writing"]), arg("--work"), arg("--branch"), arg("--at"), arg("--kind", default="fact", choices=["fact", "decision", "procedure", "state"]), arg("--body"), arg("--source"), arg("--quote"), F("--yes"), F("--no"), arg("--to")), cmd_brain, "0  2 引けない", "zeyin brain query 停止 stop --domain coding", "team-research"),
     "doctor": ("調べる", "席の実体・版・搭乗証・期限と、機械の空きを見る", "", _args(), cmd_doctor, "0", "zeyin doctor", "env verify"),
-    "env": ("構築", "作業環境を、目録どおりに作る・照合する・戻す・写し取る", "plan | apply --execute --expect-plan D | verify | rollback ID --execute | capture [--keep] [--execute] | service [--execute] | rebuild [--execute]",
-            _args(arg("what", choices=["plan", "apply", "verify", "rollback", "capture", "service", "rebuild"]), arg("id", nargs="?"), arg("--only", action="append"), F("--execute"), arg("--expect-plan"), F("--keep")), cmd_env, "0  1 目録と違う  70 途中で止まった", "zeyin env plan", "doctor, launchers"),
+    "env": ("構築", "作業環境を、目録どおりに作る・照合する・戻す・写し取る", "plan | apply --execute --expect-plan D | verify | rollback ID --execute | capture [--keep] [--execute] | service [--boot [--remove]] [--execute] | rebuild [--execute]",
+            _args(arg("what", choices=["plan", "apply", "verify", "rollback", "capture", "service", "rebuild"]), arg("id", nargs="?"), arg("--only", action="append"), F("--execute"), arg("--expect-plan"), F("--keep"), F("--boot"), F("--remove")), cmd_env, "0  1 目録と違う  70 途中で止まった", "zeyin env plan", "doctor, launchers"),
     "launchers": ("構築", "起動子をまとめて切り替える・戻す", "plan | switch --execute --expect-plan D | restore ID --execute", _args(arg("what", choices=["plan", "switch", "restore"]), arg("id", nargs="?"), F("--execute"), arg("--expect-plan")), cmd_launchers, "0  70 失敗して全部戻した", "zeyin launchers plan", "env"),
     "backup": ("構築", "台帳と記録を退避し、復元して確かめる。退避から新しいフォルダへ戻す", "[run] | restore --to DIR [--snapshot ID] [--repo R --password-file F] --execute",
                _args(arg("what", nargs="?", default="run", choices=["run", "restore"]), arg("--to"), arg("--snapshot", default="latest"), arg("--repo"), arg("--password-file"), F("--execute")), cmd_backup,

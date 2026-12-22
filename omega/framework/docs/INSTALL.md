@@ -67,7 +67,15 @@ zeyin env service             # 予約の常駐（pueued）の状態。死んで
 zeyin env service --execute   # 古い番号ファイルとソケットを片付けて起こし直す。待ちの仕事が残っていれば起こさない
 ```
 
-起動時の復旧からは `zeyin env service --execute` を1行呼ぶ。
+機械が再起動すると、pueued も止まる。起動のたびに起こすには、systemd の単位を1つ置く（root で動く機械なら sudo は要らない）。
+
+```sh
+zeyin env service --boot             # 予行。書く単位（zeyin-scheduler.service）の中身を見る
+zeyin env service --boot --execute   # /etc/systemd/system に書いて有効にする。前の単位は記録に残す
+zeyin env service --boot --remove --execute
+```
+
+単位は `ZEYIN_PRINCIPAL=scheduler` で `zeyin env service --execute` を呼ぶ。予約（scheduler）に許すのは常駐を起こすこと（`machine.service`、R-045）だけで、道具を入れる・戻す（`machine.install`）は許さない。別の起動時の仕組みがあるなら、そこから `zeyin env service --execute` を1行呼んでもよい。
 
 `env apply`・`env rollback`・`env capture --execute`・`env service --execute`・`env rebuild --execute`・`backup restore --execute`・`dist rollback` は、作業環境を変える操作（`machine.install`）。
 出どころの分からない依頼（端末でも `ZEYIN_PRINCIPAL` でもない）は断り（R-043）、本人と搭乗者だけが動かせる（R-044）。どれも台帳に `machine.changed` を残す。
