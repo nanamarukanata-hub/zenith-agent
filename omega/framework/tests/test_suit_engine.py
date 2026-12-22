@@ -6,6 +6,7 @@ if not sys.platform.startswith("linux"):  # 0.20 のエンジンは /proc と cg
 
 import json
 import os
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -208,6 +209,21 @@ class 失敗(SuitCase):
     def test_A03_cgroup_が無ければ停止済みと言わない(self):
         r = self.stage([PY, "-c", "import time; time.sleep(60)"], wall_s=1, use_cgroup=False)
         self.assertEqual(r["failure"]["class"], "STOP_UNCONFIRMED")
+        self.assertEqual((self.tmp / "s" / stop.UNWATCHED).read_text(), "ZEYIN_STAGE=t/s/1")
+
+    def test_A03_cgroup_の外の段は_目印で止めても確かめたとは言わない(self):
+        run_id, tag = "R-20261222-000000-aaaaaa", "R-20261222-000000-aaaaaa/01-implementer/1"
+        mark = home() / "runs" / run_id / "stages" / "01-implementer" / "1"
+        mark.mkdir(parents=True)
+        (mark / stop.UNWATCHED).write_text(f"ZEYIN_STAGE={tag}")
+        child = subprocess.Popen([PY, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"],
+                                 env={**os.environ, "ZEYIN_STAGE": tag}, start_new_session=True)
+        self.addCleanup(lambda: child.poll() is None and child.kill())
+        time.sleep(0.3)
+        out = stop.stop(run_id, grace_s=0.5)
+        self.assertEqual(child.wait(timeout=10), -signal.SIGKILL)
+        self.assertEqual((out["confirmed"], out["left"]), (False, 0), out)
+        self.assertIn("確かめられない", out["how"])
 
 
 class 停止と再開(SuitCase):
@@ -228,7 +244,7 @@ class 停止と再開(SuitCase):
         time.sleep(0.3)
         out = stop.stop(run_id)
         code = p.communicate(timeout=20)[0].strip()
-        self.assertEqual(code, "13", (out, self.ledger.status(run_id)["failure"], self.ledger.status(run_id)["stages"]))
+        self.assertEqual(code, "13", (out, self.ledger.status(run_id)["failure"], Path("/proc/self/cgroup").read_text()))
         self.assertTrue(out["confirmed"], out)
         self.assertLess(out["seconds"], 10)
         self.assertEqual((stop.groups(run_id), self.ledger.status(run_id)["phase"]), ([], "stopped"))

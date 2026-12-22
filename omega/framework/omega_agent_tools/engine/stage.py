@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..govern.redact import mask
+from .stop import UNWATCHED
 
 FALLBACK = "生の末尾を見て、分類規則を1件足す"
 _ENTER = 'echo $$ > "$1/cgroup.procs" && shift && exec "$@"'
@@ -31,7 +32,7 @@ class Cgroup:
     """cgroup v2 の子グループ。離れた孫も数えられ、一度に止められる。使えなければ path は None。"""
 
     def __init__(self, name: str, enabled: bool = True):
-        self.path = None
+        self.path, self.why, own = None, "" if enabled else "使わない設定", None
         if not enabled:
             return
         try:
@@ -42,8 +43,11 @@ class Cgroup:
                 self.path = path
             else:
                 path.rmdir()
-        except (OSError, StopIteration):
-            pass
+                self.why = "cgroup.kill が無い（Linux 5.14 より前）"
+        except StopIteration:
+            self.why = "cgroup v2 に属していない"
+        except OSError as e:
+            self.why = f"{own or '/proc/self/cgroup'} の下に子グループを作れない: {e.strerror or type(e).__name__}"
 
     def pids(self) -> list[int]:
         found = []
@@ -64,6 +68,14 @@ class Cgroup:
                     folder.rmdir()
             with contextlib.suppress(OSError):
                 self.path.rmdir()
+
+
+def cgroup_ready() -> bool:
+    """段を起こすときと同じやり方で、子グループを作って消せるか。"""
+    probe = Cgroup(f"probe-{os.getpid()}")
+    ready = probe.path is not None
+    probe.close()
+    return ready
 
 
 def _scan(marker: bytes, group: int) -> list[int]:
@@ -181,6 +193,8 @@ def run_stage(argv, *, stage_dir, cwd, ids: dict, actor: dict, env: dict, packet
         except OSError as e:
             spawn_error = f"{argv[0]}: {e.strerror}"
     if launched:
+        if not group.path:  # 停止側が、台帳なしでも目印で探せるように。孫が残っていないとは言えないので、消さない
+            (stage_dir / UNWATCHED).write_text(f"ZEYIN_STAGE={tag}")
         if on_launch:
             on_launch(proc.pid)
         pumps = {k: _Pump(getattr(proc, k), cap) for k in ("stdout", "stderr")}
@@ -223,7 +237,7 @@ def run_stage(argv, *, stage_dir, cwd, ids: dict, actor: dict, env: dict, packet
     if spawn_error:
         found = ("SPAWN_FAILED", spawn_error, "stage-result")
     elif forced and not (cleared and by == "cgroup"):
-        why = "残りの子を cgroup で数えられない環境" if by != "cgroup" else "強制終了のあとも子が残った"
+        why = f"残りの子を cgroup で数えられない環境（{group.why}）" if by != "cgroup" else "強制終了のあとも子が残った"
         found = ("STOP_UNCONFIRMED", f"{'停止要求' if forced == 'STOPPED' else '時間切れ'}を受けたが、{why}", "stage-result")
     elif forced == "STOPPED":
         found = ("STOPPED", "停止要求を受けた", "stage-result")

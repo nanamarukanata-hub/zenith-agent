@@ -73,7 +73,8 @@ def _seats() -> list[str]:
 
 
 def _cgroup() -> list[str]:
-    return [] if Path("/sys/fs/cgroup/cgroup.controllers").exists() and os.access("/sys/fs/cgroup", os.W_OK) else ["cgroup v2 に書けない。停止を確かめられないので、止めた run は STOP_UNCONFIRMED になる"]
+    from ..engine.stage import cgroup_ready
+    return [] if cgroup_ready() else ["cgroup v2 に子グループを作れない。停止を確かめられないので、止めた run は STOP_UNCONFIRMED になる"]
 
 
 def _env_manifest() -> list[str]:
