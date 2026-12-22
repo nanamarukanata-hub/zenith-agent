@@ -1,5 +1,9 @@
 # ZEYIN Agent changelog
 
+## Unreleased
+
+- `zeyin mcp` refuses every tool when it is started inside a seat (`ZEYIN_STAGE` is set). A user-wide MCP registration is also visible to the seats ZEYIN runs, and a job must not start or stop other jobs from inside a seat.
+
 ## 0.25.0
 
 - Start `zeyin` in a terminal. Use `/code`, `/write`, `/research` or `/play` followed by a request. Review the plan with `/plan`. Use `/edit` for editing jobs or `/do` for read-only jobs. Each preview can be used once. `/cancel` drops it.

@@ -96,7 +96,10 @@ def _argv(tool: str, args: dict) -> list[str]:
     return TOOLS[tool][2](args or {})
 
 
-def call(tool: str, args: dict) -> tuple[str, bool]:
+def call(tool: str, args: dict, env: dict | None = None) -> tuple[str, bool]:
+    if (os.environ if env is None else env).get("ZEYIN_STAGE"):
+        # 席の設定（~/.claude.json・~/.codex/config.toml）にこの入口があると、仕事の中の席から別の仕事を起こせてしまう。席の中では何もしない
+        raise Refused("席の中（ZEYIN_STAGE）からは、この入口を使えない。仕事の中から仕事を起こさない")
     argv = _argv(tool, args)
     command = [sys.executable, "-m", "omega_agent_tools.ui.cli", *argv, "--json"]
     if tool == "zeyin_team" and args.get("execute"):
