@@ -232,7 +232,7 @@ def _target(target: str) -> dict:
     raise DistError(f"配布先が無い: {target}")
 
 
-def deliver(target: str, execute: bool = False) -> dict:
+def deliver(target: str, execute: bool = False, expect: str | None = None) -> dict:
     """自動で配れる先（delivery: auto・verify: direct）へ、正本から足りない物を足し、違う物を置き換える。
 
     余分な物は消さない（見せるだけ）。足す・置き換える物は外へ出す前の検査（guard）に通し、引っかかった物は配らない
@@ -258,8 +258,11 @@ def deliver(target: str, execute: bool = False) -> dict:
             continue
         plan.append({"name": src.name, "do": "replace" if here.exists() else "add", "sha256": want})
     extra = sorted(x.parent.name for x in there.glob("*/SKILL.md") if not (base / x.parent.name / "SKILL.md").is_file())
+    digest = audit.digest({"target": target, "deployed": str(there), "plan": plan, "blocked": [b["name"] for b in blocked]})
     out = {"target": target, "add": [x["name"] for x in plan if x["do"] == "add"], "replace": [x["name"] for x in plan if x["do"] == "replace"],
-           "blocked": blocked, "extra": extra, "id": None, "done": [], "failed": None}
+           "blocked": blocked, "extra": extra, "plan_digest": digest, "id": None, "done": [], "failed": None}
+    if execute and expect != digest:
+        raise DistError("予行のあとで、正本か置いた先が変わった（承認は予行の番号に付く）。予行からやり直す")
     if not execute or not plan:
         return out
     from datetime import datetime

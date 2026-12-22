@@ -88,7 +88,9 @@ class 配布の状態(SuitCase):
         preview = dist.deliver("aa")
         self.assertEqual((preview["add"], preview["replace"], [b["name"] for b in preview["blocked"]], preview["extra"]), (["fresh"], ["hello"], ["leaky"], ["mine"]))
         self.assertEqual((deployed / "hello" / "SKILL.md").read_text(), "old", "予行は何も変えない")
-        got = dist.deliver("aa", execute=True)
+        with self.assertRaises(dist.DistError):
+            dist.deliver("aa", execute=True, expect="0" * 64)  # 予行の番号と違えば配らない
+        got = dist.deliver("aa", execute=True, expect=preview["plan_digest"])
         self.assertEqual((sorted(got["done"]), got["failed"]), (["fresh", "hello"], None))
         self.assertFalse((deployed / "leaky").exists())
         self.assertEqual((deployed / "mine" / "SKILL.md").read_text(), "席が自分で足した物")
@@ -97,20 +99,30 @@ class 配布の状態(SuitCase):
         self.assertEqual((sorted(back["restored"]), back["changed_since"]), (["fresh", "hello"], []))
         self.assertEqual(((deployed / "hello" / "SKILL.md").read_text(), (deployed / "fresh").exists()), ("old", False))
 
-    def test_命令で配ると台帳に残り_戻すのも残る(self):
+    def test_命令で配るには本人の承認が要り_使えば消え_台帳に残る(self):
+        from omega_agent_tools.govern import approval
         deployed = self.tmp / "deployed"
         deployed.mkdir()
         self.auto(deployed)
         cli = lambda *argv: subprocess.run([sys.executable, "-m", "omega_agent_tools.ui.cli", *argv, "--json"], capture_output=True, text=True, cwd=self.tmp,
                                           env={k: v for k, v in os.environ.items() if k != "ZEYIN_PRINCIPAL"} | {"PYTHONPATH": ROOT, "ZEYIN_PRINCIPAL": "pilot"}, stdin=subprocess.DEVNULL)
+        waiting = cli("dist", "deliver", "--target", "aa", "--execute")
+        self.assertEqual(waiting.returncode, 11, "R-022：承認が無ければ配らない")
+        digest = json.loads(waiting.stdout)["result"]["plan_digest"]
+        self.assertIn(f"--sha256 {digest}", json.loads(waiting.stdout)["diagnostics"][0]["next_action"])
+        self.assertEqual(list(deployed.iterdir()), [])
+        ledger = Ledger()
+        approval.grant(ledger, "dist.deliver", "aa", principal="owner", request_sha256=digest, proof="試験")
+        ledger.close()
         done = cli("dist", "deliver", "--target", "aa", "--execute")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         got = json.loads(done.stdout)["result"]
         self.assertEqual((got["done"], got["after"]["state"]), (["hello"], "一致"))
         back = cli("dist", "rollback", got["id"], "--execute")
         self.assertEqual(back.returncode, 0, back.stdout + back.stderr)
-        events = [(e["object"]["kind"], e["outcome"]) for e in Ledger().events() if e["type"] == "machine.changed"]
-        self.assertEqual(events, [("dist", "delivered"), ("dist", "rolled_back")])
+        self.assertEqual(cli("dist", "deliver", "--target", "aa", "--execute").returncode, 11, "承認は1回で消える")
+        events = [(e["object"]["kind"], e["outcome"], e["authority"]["rule"], bool(e["authority"]["approval"])) for e in Ledger().events() if e["type"] == "machine.changed"]
+        self.assertEqual(events, [("dist", "delivered", "R-022", True), ("dist", "rolled_back", "R-044", False)])
         self.assertEqual([p for p in Ledger().verify() if "控えが無い" not in p], [], "監査の鎖が切れていない")
 
     def test_手で配る先へは自動で配らない(self):

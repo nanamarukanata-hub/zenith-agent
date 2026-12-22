@@ -17,7 +17,7 @@ write access to cgroup v2; without it ZEYIN still runs and reports a stop as
 unconfirmed.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/nanamarukanata-hub/zeyin-agent/zeyin-agent-v0.22.0/omega/framework/install.sh
+curl -fsSLO https://raw.githubusercontent.com/nanamarukanata-hub/zeyin-agent/zeyin-agent-v0.22.1/omega/framework/install.sh
 less install.sh   # read it first: it downloads one pinned release and checks it against SHA256SUMS
 sh install.sh     # installs into ~/.local/share/zeyin/venv; no sudo, no PATH or shell-file changes
 ```

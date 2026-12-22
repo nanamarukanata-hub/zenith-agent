@@ -1,5 +1,10 @@
 # ZEYIN Agent changelog
 
+## 0.22.1 — 2026-12-23
+
+- Fixed: `zeyin dist deliver --execute` was checked against `machine.install` and so skipped R-022, which requires the owner's approval to rewrite a distribution target. It now decides `dist.deliver`: without an approval for that target and that exact plan it stops with exit 11 (NEEDS_APPROVAL), changes nothing and prints the `zeyin approve --action dist.deliver --scope T --sha256 D` command. An approval is used once and recorded with the delivery. The preview prints the plan's number; a delivery refuses to run if the source or the target changed after it. `dist rollback` (back to how it was) stays under `machine.install`.
+- `zeyin doctor` reports distribution targets that are not in step.
+
 ## 0.22.0 — 2026-12-23
 
 Rebuild a machine from a backup in one command, see where every distribution target stands, and deliver to the automatic ones.

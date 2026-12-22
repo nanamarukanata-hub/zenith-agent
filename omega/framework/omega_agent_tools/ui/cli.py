@@ -514,20 +514,29 @@ def cmd_dist(a) -> Out:
     if a.what == "deliver":
         if not a.target:
             raise Usage("配る先を --target に付ける")
-        gate = machine_gate("配布先への配り") if a.execute else None
-        got = dist.deliver(a.target, execute=a.execute)
-        if gate and got["id"]:
-            machine_event(gate, ("dist", f"{a.target}/{got['id']}", audit.digest({k: got[k] for k in ("add", "replace", "done", "failed")})), "failed" if got["failed"] else "delivered")
-            got["after"] = dist.check(a.target)["rows"][0]
-        text = f"足す {len(got['add'])}・置き換える {len(got['replace'])}・検査で止めた {len(got['blocked'])}・余分（消さない） {len(got['extra'])}"
-        text += "".join(f"\n{P('bad', '止めた')}  {b['name']}（{'・'.join(b['kinds'])} {b['count']} 件）" for b in got["blocked"][:40])
-        if got["extra"]:
-            text += f"\n余分: {', '.join(got['extra'])}"
+        pre = dist.deliver(a.target)
+        approve = f"zeyin approve --action dist.deliver --scope {a.target} --sha256 {pre['plan_digest']} --proof \"<どこで許したか>\""
+        text = f"足す {len(pre['add'])}・置き換える {len(pre['replace'])}・検査で止めた {len(pre['blocked'])}・余分（消さない） {len(pre['extra'])}"
+        text += "".join(f"\n{P('bad', '止めた')}  {b['name']}（{'・'.join(b['kinds'])} {b['count']} 件）" for b in pre["blocked"][:40])
+        if pre["extra"]:
+            text += f"\n余分: {', '.join(pre['extra'])}"
+        text += f"\n番号  {pre['plan_digest']}"
         if not a.execute:
-            text += f"\n\n予行です。配るには: zeyin dist deliver --target {a.target} --execute"
-        elif got["id"]:
-            text += f"\n\n配った {len(got['done'])} 件。記録: {got['id']}（戻す: zeyin dist rollback {got['id']} --execute）" + (f"\n{P('bad', '止まった')}: {got['failed']['name']} {got['failed']['why']}" if got["failed"] else "")
-        return Out(got, exit=70 if got["failed"] else 0, outcome="preview" if not a.execute else "failed" if got["failed"] else "delivered", text=text)
+            return Out(pre, outcome="preview", text=text + f"\n\n予行です。配るのは本人の承認のあと（R-022）。承認: {approve}\n配る: zeyin dist deliver --target {a.target} --execute")
+        if not pre["add"] and not pre["replace"]:
+            return Out(pre, outcome="ok", text=text + "\n\n配る物なし")
+        gate = dist_gate(a.target, pre["plan_digest"])
+        if gate["authority"]["decision"] == "ask":
+            return Out(pre, exit=11, outcome="waiting", text=text + f"\n\n本人の承認が要る（{gate['authority']['rule']}: 配布先を書き換える）。何も配っていない。\n本人の端末で: {approve}",
+                       diagnostics=[{"class": "POLICY_DENIED", "reason": "dist.deliver は承認が要る", "evidence": gate["authority"]["rule"], "next_action": approve}])
+        got = dist.deliver(a.target, execute=True, expect=pre["plan_digest"])
+        ledger = Ledger()
+        if gate["authority"]["approval"]:
+            ledger.consume(gate["authority"]["approval"])
+        machine_event(gate, ("dist", f"{a.target}/{got['id']}", pre["plan_digest"]), "failed" if got["failed"] else "delivered")
+        got["after"] = dist.check(a.target)["rows"][0]
+        text += f"\n\n配った {len(got['done'])} 件（承認 {gate['authority']['approval']}）。記録: {got['id']}（戻す: zeyin dist rollback {got['id']} --execute）" + (f"\n{P('bad', '止まった')}: {got['failed']['name']} {got['failed']['why']}" if got["failed"] else "")
+        return Out(got, exit=70 if got["failed"] else 0, outcome="failed" if got["failed"] else "delivered", text=text)
     if a.what == "rollback":
         if not a.id or not a.execute:
             raise Usage("戻す記録の番号と --execute を付ける")
@@ -558,6 +567,18 @@ def machine_gate(what: str) -> dict:
     d = policy.decide(load("governance/policy.yaml"), {"action": "machine.install", "principal": who, "profile": "machine"})
     if d["decision"] != "allow":
         raise PermissionError(f"{what} は断られた（{d['rule']}: {d['why']}。いまの発端: {who}）")
+    return {"principal": who, "authority": {"decision": d["decision"], "rule": d["rule"], "approval": d["approval"]}}
+
+
+def dist_gate(target: str, digest: str) -> dict:
+    """配布先を書き換える前の判定（R-022 は承認が要る）。承認があれば、その番号を返す。断られたら何も変えない。"""
+    from datetime import datetime
+    from ..engine.run import load
+    who = policy.principal()
+    d = policy.decide(load("governance/policy.yaml"), {"action": "dist.deliver", "principal": who, "profile": "release", "scope": target, "request_sha256": digest},
+                      approvals=Ledger().approvals(), now=datetime.now().astimezone())
+    if d["decision"] == "deny":
+        raise PermissionError(f"配布は断られた（{d['rule']}: {d['why']}。いまの発端: {who}）")
     return {"principal": who, "authority": {"decision": d["decision"], "rule": d["rule"], "approval": d["approval"]}}
 
 
@@ -744,11 +765,18 @@ def cmd_doctor(a) -> Out:
     data = {"seats": rows, "protected_ready": protected.ready(), "disk_free_gib": round(disk.free / 2**30, 1), "memory_available_mib": mem.get("MemAvailable", 0) // 1024 or None,
             "stop_can_confirm": os.access("/sys/fs/cgroup", os.W_OK), "strong_approval": approval.signers().is_file(), "closed": stop.closed(), "home": str(home()),
             "broken_launchers": broken, "scheduler": services.state()["state"]}
+    from ..supply import dist
+    try:
+        data["dist_open"] = dist.status()["open"]
+    except (OSError, KeyError, ValueError):  # 配布先の一覧が読めない時は、調べられないと出す
+        data["dist_open"] = None
     notes = [t for ok, t in ((data["protected_ready"], "保護対象に空欄がある。実際の案件は登録できない"), (data["stop_can_confirm"], "cgroup に書けない。停止を確かめられない"),
                              (data["strong_approval"], "強い確認の鍵が未登録。段3の操作は断る"), (not data["closed"], "全体停止中"),
                              (data["memory_available_mib"] is None or data["memory_available_mib"] > 800, "空きメモリが少ない"),
                              (not broken, f"行き先の無い起動子: {', '.join(broken)}（zeyin env capture で見る）"),
-                             (data["scheduler"] != "dead", "予約の常駐 pueued が止まっている（zeyin env service --execute で起こす）")) if not ok]
+                             (data["scheduler"] != "dead", "予約の常駐 pueued が止まっている（zeyin env service --execute で起こす）"),
+                             (data["dist_open"] is not None, "配布先の一覧が読めない"),
+                             (not data["dist_open"], f"合っていない配布先 {len(data['dist_open'] or [])} 件（状態が無い・不一致・古いなど。zeyin dist status で見る）")) if not ok]
     text = table([[r["seat"], "ある" if r["binary"] else "無い", r["version"] or "未確認", P.state(r["card"]), (P("wait", r["expires"]) if r["soon"] else r["expires"])] for r in rows], ["席", "実体", "版", "搭乗証", "認証の期限"])
     return Out(data, text=text + f"\n\n空き  ディスク {data['disk_free_gib']} GiB・メモリ {data['memory_available_mib']} MiB" + "".join(f"\n{P('wait', '[注意]')} {n}" for n in notes))
 

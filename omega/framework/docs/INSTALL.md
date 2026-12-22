@@ -69,8 +69,10 @@ zeyin env service --execute   # 古い番号ファイルとソケットを片付
 
 起動時の復旧からは `zeyin env service --execute` を1行呼ぶ。
 
-`env apply`・`env rollback`・`env capture --execute`・`env service --execute`・`env rebuild --execute`・`backup restore --execute` は、作業環境を変える操作（`machine.install`）。
+`env apply`・`env rollback`・`env capture --execute`・`env service --execute`・`env rebuild --execute`・`backup restore --execute`・`dist rollback` は、作業環境を変える操作（`machine.install`）。
 出どころの分からない依頼（端末でも `ZEYIN_PRINCIPAL` でもない）は断り（R-043）、本人と搭乗者だけが動かせる（R-044）。どれも台帳に `machine.changed` を残す。
+
+`dist deliver --execute` は配布先を書き換えるので、本人の承認が要る（R-022）。予行が出す番号に対して、本人が `zeyin approve --action dist.deliver --scope <配布先> --sha256 <番号> --proof …` で許す。承認は1回で消える。
 
 ## この機械だけの設定
 
