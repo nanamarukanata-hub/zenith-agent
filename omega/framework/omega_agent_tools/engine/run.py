@@ -125,7 +125,16 @@ class Engine:
         self.sleep = sleep
         if resource is None:
             from .resource_manager import decide as judge, read_snapshot, writing_mode_enabled
-            resource = lambda weight: judge(read_snapshot(), weight, writing_mode=writing_mode_enabled())
+
+            def resource(weight):
+                try:
+                    snapshot = read_snapshot()
+                except FileNotFoundError as exc:
+                    if weight != "light" or exc.filename not in ("/proc/pressure/memory", "/proc/pressure/cpu"):
+                        raise
+                    from .resource_manager.pressure import limited_snapshot
+                    snapshot = limited_snapshot()
+                return judge(snapshot, weight, writing_mode=writing_mode_enabled())
         self.resource = resource
 
     # --- 始める・続ける -------------------------------------------------------
@@ -447,7 +456,7 @@ class Flow:
         else:
             data, changed, name = maker_reply.encode("utf-8"), [], "draft.md"
         subject = self.review_text(data.decode("utf-8", "replace"))
-        body = {"kind": self.domain, "base": self.plan["base"], "file": name, "content_sha256": gates.digest(data), "changes": changed, "loop": loop,
+        body = {"plan_sha256": audit.digest(self.plan), "kind": self.domain, "base": self.plan["base"], "file": name, "content_sha256": gates.digest(data), "changes": changed, "loop": loop,
                 "subject_sha256": gates.digest(subject.encode("utf-8")),
                 "task_sha256": self.plan["task_sha256"], "standards": gates.standards_version()}
         cid = self.ledger.add_candidate(self.run_id, self.generation, body)
@@ -526,8 +535,15 @@ def verify(ledger: Ledger, run_id: str) -> dict:
         return {"result": "unverifiable", "exit": 2, "why": f"証拠が無い: {Path(e.filename).name}", "gates": []}
     if audit.digest(cand["body"]) != cand["sha256"] or gates.digest(data) != cand["body"]["content_sha256"] or gates.digest(subject) != cand["body"]["subject_sha256"] or audit.digest(task) != planned["task_sha256"]:
         return {"result": "unverifiable", "exit": 2, "why": "証拠が、固定した時から変わっている", "gates": []}
+    body = cand["body"]
+    if (body.get("plan_sha256") != audit.digest(planned)
+            or body["task_sha256"] != run["body"]["task_sha256"]
+            or body["task_sha256"] != planned["task_sha256"]):
+        return {"result": "unverifiable", "exit": 2, "why": "固定した計画の証拠が無いか、計画が変わった", "gates": []}
     recorded = {}
     for v in ledger.verdicts(cand["id"]):
+        if v["subject_sha256"] != body["content_sha256"] or v["run_id"] != run_id:
+            return {"result": "unverifiable", "exit": 2, "why": "判定の対象が違う", "gates": []}
         recorded[v["gate"]] = v
     first = next(iter(recorded.values()), {"stage_id": "none", "maker_family": None})
     ctx = {"run_id": run_id, "stage_id": first["stage_id"], "maker_family": first["maker_family"], "sha256": cand["body"]["content_sha256"]}
@@ -548,7 +564,7 @@ def verify(ledger: Ledger, run_id: str) -> dict:
             again = gates.g2_review(ctx, reply.read_text(encoding="utf-8"), subject.decode("utf-8"), old["judge"])
             rows.append({"gate": "G2", "result": again["result"], "recorded": old["result"]})
             final = again["result"]
-    same = all(r["recorded"] in (None, r["result"]) for r in rows)
+    same = all(r["recorded"] == r["result"] for r in rows)
     if not same:
         final = "unverifiable"
     return {"result": final, "exit": gates.RESULT_EXIT[final], "why": "記録と一致" if same else "記録と違う判定になった", "gates": rows, "candidate": cand["id"], "state": cand["state"],

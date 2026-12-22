@@ -17,7 +17,7 @@ write access to cgroup v2; without it ZEYIN still runs and reports a stop as
 unconfirmed.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/nanamarukanata-hub/zeyin-agent/zeyin-agent-v0.24.0/omega/framework/install.sh
+curl -fsSLO https://raw.githubusercontent.com/nanamarukanata-hub/zeyin-agent/zeyin-agent-v0.25.0/omega/framework/install.sh
 less install.sh   # read it first: it downloads one pinned release and checks it against SHA256SUMS
 sh install.sh     # installs into ~/.local/share/zeyin/venv; no sudo, no PATH or shell-file changes
 ```
@@ -32,6 +32,8 @@ Or by hand:
 From a checkout of this repository: `python -m pip install ./omega/framework`.
 
 ## First run
+
+Start `zeyin` in a terminal. Type `/menu` for shortcuts. Try `/write Draft a short opening scene` and inspect the preview before execution. See [interactive commands](omega/framework/QUICKSTART.md).
 
 ```sh
 zeyin seat probe claude --execute --write   # try a seat once in a throwaway folder; issues a card
@@ -70,7 +72,7 @@ kept under `zeyin legacy`. ZEYIN Novel is under `zeyin novel`
 
 ## Status
 
-0.24 is not 1.0. The second-day acceptance run and a third model family are
+0.25 is a preview. The second-day acceptance run and a third model family are
 still open. The new engine and its tests run on Linux only.
 
 ## Documentation

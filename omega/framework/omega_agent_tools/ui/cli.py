@@ -304,6 +304,26 @@ def last_candidate(ledger, run_id) -> dict:
     return ledger.candidate(cands[-1]["id"])
 
 
+def cmd_history(a) -> Out:
+    ledger = Ledger()
+    with ledger.tx():
+        project = ledger.run(a.run)["project"]
+        head = ledger.one("SELECT candidate FROM heads WHERE project=?", (project,))
+        current = head["candidate"] if head else None
+        rows = []
+        for row in ledger.all("SELECT id FROM candidates WHERE run_id=? ORDER BY rowid", (a.run,)):
+            c = ledger.candidate(row["id"])
+            checks = [{"gate": v["gate"], "result": v["result"], "findings": len(v["findings"])}
+                      for v in ledger.verdicts(c["id"])]
+            rows.append({**{k: c[k] for k in ("id", "parent", "state", "generation", "sha256")},
+                         "current": c["id"] == current, "gates": checks})
+    lines = [[str(c["generation"]), c["id"], c["parent"] or "—", P.state(c["state"]),
+              " ".join(f"{g['gate']}={g['result']}({g['findings']})" for g in c["gates"]) or "—"] for c in rows]
+    text = f"{project}  現在の採用版  {current or 'なし'}\\n"
+    text += table(lines, ["世代", "候補", "親", "状態", "判定（指摘数）"]) if rows else "候補なし"
+    return Out({"project": project, "head": current, "candidates": rows}, run_id=a.run, text=text)
+
+
 def cmd_gate(a) -> Out:
     ledger = Ledger()
     c = last_candidate(ledger, a.run)
@@ -327,6 +347,8 @@ def cmd_accept(a) -> Out:
     again = engine_run.verify(ledger, a.run)
     if again["result"] != "pass":
         return Out(again, exit=again["exit"], outcome="refused", run_id=a.run, text=f"採用しない。証拠から計算し直すと {P.state(again['result'])}: {again['why']}")
+    if again["candidate"] != c["id"]:
+        raise Usage("再検証中に候補が替わった。history で確認してからやり直す")
     ledger.adopt(c["id"], effect={"target": "git.branch"} if a.branch else None)
     s = ledger.status(a.run)
     if a.branch:
@@ -905,6 +927,7 @@ COMMANDS = {
     "rollback": ("止める", "作業コピーを閉じて、差分だけを残す", "RUN [--execute]", _args(arg("run"), F("--execute")), cmd_rollback, "0", "zeyin rollback R-code --execute", "run show"),
     "control": ("止める", "全体停止を解除する（本人だけ）", "reopen", _args(arg("what", choices=["reopen"]), arg("--paper"), arg("--signature")), cmd_control, "0 解除  11 本人の確認待ち", "zeyin control reopen", "stop"),
     "verify": ("確かめる", "モデルを呼ばずに、保存した証拠から合否を計算し直す", "RUN", _args(arg("run")), cmd_verify, "0 合格  1 不合格  2 検証不能", "zeyin verify R-code", "gate"),
+    "history": ("確かめる", "候補の世代・親・採否・全判定を見る", "RUN", _args(arg("run")), cmd_history, "0", "zeyin history R-code", "gate, verify"),
     "gate": ("確かめる", "ゲートごとの判定と、指摘の原文を見る", "RUN", _args(arg("run")), cmd_gate, "0", "zeyin gate R-code", "verify"),
     "audit": ("確かめる", "監査の記録を見る・鎖と控えを照合する", "show | verify | checkpoint", _args(arg("what", choices=["show", "verify", "checkpoint"]), arg("--run"), arg("--limit", type=int, default=40)), cmd_audit, "0  70 改竄か欠け", "zeyin audit verify", "status"),
     "selfcheck": ("確かめる", "スーツ自身を点検する（通信なし）", "[--tests]", _args(F("--tests")), cmd_selfcheck, "0 合格  1 不合格", "zeyin selfcheck", "version"),
@@ -952,7 +975,7 @@ TOP = """ZEYIN Agent    依頼を予行し、根拠を確認して採用する
 始める    team  studio  rp  team-research  novel
 追う      status  run show  run resume  run swap
 止める    stop RUN  stop --now RUN  stop --all
-確かめる  verify  gate  audit  selfcheck
+確かめる  verify  gate  history  audit  selfcheck
 決める    accept  reject  approval  approve  effect
 構築      env plan  env apply  env verify  launchers  backup
 調べる    doctor  version  help  completion

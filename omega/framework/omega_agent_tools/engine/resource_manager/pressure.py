@@ -95,3 +95,22 @@ def read_snapshot(
         memory=parse_psi(Path(pressure_memory).read_text()),
         cpu=parse_psi(Path(pressure_cpu).read_text()),
     )
+
+
+def limited_snapshot() -> Snapshot:
+    """Light jobs on Linux without PSI. Keep memory floors and any available PSI."""
+    import os
+    import sys
+    mem = parse_meminfo(PROC_MEMINFO.read_text())
+    available = mem.get("MemAvailable", 0)
+    total = mem.get("MemTotal", 0)
+    # Reserve extra headroom when stalls cannot be measured.
+    available = max(0, available - max(512 * 1024, total // 10))
+    if os.getloadavg()[0] > 2 * len(os.sched_getaffinity(0)):
+        available = 0
+    print("PSI 未提供。軽量作業のみ、空きメモリの余裕と負荷平均を検査", file=sys.stderr)
+    return Snapshot(
+        mem_available_kb=available, mem_total_kb=total,
+        memory=parse_psi(PROC_PRESSURE_MEMORY.read_text()) if PROC_PRESSURE_MEMORY.exists() else Psi(),
+        cpu=parse_psi(PROC_PRESSURE_CPU.read_text()) if PROC_PRESSURE_CPU.exists() else Psi(),
+    )

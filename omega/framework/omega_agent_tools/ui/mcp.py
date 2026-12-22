@@ -34,6 +34,7 @@ TOOLS = {
                    lambda a: _team(a)),
     "zeyin_stop": ("run を止める（run を渡す）か、全体の受付を閉じる（all=true。開け直すのは本人だけ）",
                    {"run": _s("止める run"), "all": {"type": "boolean"}}, lambda a: ["stop", "--all"] if a.get("all") else ["stop", "--now", _need(a, "run")]),
+    "zeyin_history": ("候補の世代・採否・ゲートの履歴", {"run": _s("run の番号")}, lambda a: ["history", "--", _need(a, "run")]),
     "zeyin_verify": ("run の検証を、モデルを呼ばずに計算し直す", {"run": _s("run の番号")}, lambda a: ["verify", _need(a, "run")]),
     "zeyin_watch": ("最後の見張りの結果（last=true）か、いま点検し直した結果。何も変えない", {"last": {"type": "boolean"}},
                     lambda a: ["watch", "--last"] if a.get("last") else ["watch"]),
@@ -48,7 +49,7 @@ TOOLS = {
                           lambda a: ["brain", "query", f"--domain={_pick(a, 'domain', ('coding', 'writing'), None)}", "--", *_need(a, "terms").split()]),
     "zeyin_audit_verify": ("台帳の監査の鎖を確かめる", {}, lambda a: ["audit", "verify"]),
 }
-REQUIRED = {"zeyin_run_show": ["run"], "zeyin_team": ["task"], "zeyin_verify": ["run"], "zeyin_brain_query": ["terms", "domain"]}
+REQUIRED = {"zeyin_history": ["run"], "zeyin_run_show": ["run"], "zeyin_team": ["task"], "zeyin_verify": ["run"], "zeyin_brain_query": ["terms", "domain"]}
 
 
 class Refused(ValueError):

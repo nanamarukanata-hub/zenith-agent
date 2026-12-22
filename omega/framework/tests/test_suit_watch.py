@@ -18,6 +18,20 @@ from omega_agent_tools.ui import cli
 
 
 class 見張り(SuitCase):
+    def setUp(self):
+        super().setUp()
+        # Pin the machine state independently of the runner's installed tools.
+        tools = mock.patch("omega_agent_tools.supply.env.verify",
+                           return_value={"bad": [], "optional_missing": [], "tools": []})
+        self.tools = tools.start()
+        self.addCleanup(tools.stop)
+
+    def test_missing_tool(self):
+        self.tools.return_value = {"bad": ["required-tool"]}
+        with mock.patch.object(services, "state", return_value={"state": "dead", "pid": 9, "waiting": 0}):
+            watch.run()
+            self.assertEqual(watch.last()["bad"], ["scheduler", "environment"])
+
     def test_常駐が死んでいれば失敗_結果と履歴を残す(self):
         with mock.patch.object(services, "state", return_value={"state": "dead", "pid": 9, "waiting": 0}):
             got = watch.run()
