@@ -785,6 +785,52 @@ def cmd_watch(a) -> Out:
     return Out(got, outcome="pass" if got["ok"] else "fail", exit=0 if got["ok"] else 1, text="\n".join(lines) + f"\n\n失敗 {got['fails']}  注意 {got['warns']}  （state/watch.json に残した）")
 
 
+def cmd_acceptance(a) -> Out:
+    import subprocess
+    import tempfile
+    from ..govern import acceptance as accept
+    try:
+        if a.what == "history":
+            got = accept.history()
+            rows = [[r["at"] or "—", r["version"] or "—", (r["head"] or "—")[:9], "合格" if r["ok"] else "不合格" if r.get("counts") else "壊れた",
+                     " ".join(f"{k} {v}" for k, v in (r.get("counts") or {}).items() if v)] for r in got["runs"]]
+            text = table(rows, ["流した時", "版", "複製の版", "結果", "数"]) if rows else "まだ流していない（zeyin acceptance --fresh REPO）"
+            text += f"\n\n日数 {len(got['days'])}（{', '.join(got['days'][-5:])}）  番号 {len(got['items'])}"
+            if got["missing_records"]:
+                text += f"\n{P('bad', '[失敗]')} 台帳にあるのに記録が無い回: {', '.join(got['missing_records'][:5])}（消した回がある）"
+            bad = bool(got["missing_records"])
+            return Out(got, outcome="fail" if bad else "pass", exit=1 if bad else 0, text=text,
+                       diagnostics=[{"class": "CONTRACT_VIOLATION", "reason": "受入の記録が消えている", "evidence": "state/acceptance", "next_action": "zeyin audit verify"}] if bad else [])
+        catalogue = Path(a.catalogue) if a.catalogue else home() / "acceptance.json"
+        only = [x.strip() for x in a.only.split(",") if x.strip()] if a.only else None
+        with tempfile.TemporaryDirectory(prefix="zeyin-acceptance-src-") as tmp:
+            if a.fresh:
+                if a.source:
+                    raise Usage("--source と --fresh は片方だけ")
+                done = subprocess.run(["git", "clone", "-q", *(["--branch", a.ref] if a.ref else []), a.fresh, str(Path(tmp) / "r")],
+                                      capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+                if done.returncode:
+                    raise accept.AcceptError(f"複製できない: {done.stderr.strip()[-200:]}")
+                source = Path(tmp) / "r"
+            elif a.source:
+                source = Path(a.source)
+            else:
+                raise Usage("試験の入った置き場を --source DIR か --fresh REPO で渡す")
+            got = accept.run(catalogue, source, only=only, python=a.python, principal=policy.principal())
+        if a.fresh:
+            got["source"]["path"] = f"{a.fresh}（まっさらな複製{'・' + a.ref if a.ref else ''}）"
+    except accept.AcceptError as e:
+        return Out({"error": str(e)}, outcome="fail", exit=1, text=f"{P('bad', '[失敗]')} {e}",
+                   diagnostics=[{"class": "CONTRACT_VIOLATION", "reason": str(e), "evidence": "acceptance", "next_action": "zeyin acceptance history"}])
+    name = {"pass": P("ok", "[合格]"), "fail": P("bad", "不合格"), "part": P("wait", "一部"), "manual": "手で", "missing": "無い"}
+    rows = [[r["id"], name[r["state"]], r["reason"]] for r in got["items"]]
+    c = got["counts"]
+    text = table(rows, ["番号", "結果", "理由"]) + (f"\n\n合格 {c['pass']}  不合格 {c['fail']}  一部 {c['part']}  手で {c['manual']}  無い {c['missing']}"
+                                                f"\n版 {got['version']}  複製 {(got['source']['head'] or '—')[:12]}{'（未保存の変更あり）' if got['source']['dirty'] else ''}"
+                                                f"\n{got.get('record', '残していない')}")
+    return Out(got, outcome="pass" if got["ok"] else "fail", exit=0 if got["ok"] else 1, text=text)
+
+
 def cmd_mcp(a) -> Out:
     from . import mcp
     if a.what == "config":
@@ -991,6 +1037,9 @@ COMMANDS = {
     "push-check": ("供給", "外へ送る前に、送り先・秘密・私的な語・履歴を調べる", "[--remote R] [--expect 所有者/名前] [--base 版]", _args(arg("--repo"), arg("--remote", default="origin"), arg("--expect"), arg("--base")), cmd_push_check, "0 送ってよい  10 送らない", "zeyin push-check --remote origin", "version"),
     "watch": ("調べる", "見張り：台帳の鎖・結果不明の変更・常駐・作業環境・配布先・席の期限・空きを、何も変えずに点検して残す", "[--last]",
               _args(F("--last")), cmd_watch, "0 失敗なし  1 失敗あり（--last では古すぎる時も）", "zeyin watch", "status, doctor, env service --boot"),
+    "acceptance": ("調べる", "受入試験：番号ごとに目録の試験を流し、流した回を日付つきで全部残す。別の日の回と比べる", "[run] [--catalogue F] (--source DIR | --fresh REPO [--ref R]) [--only A-01,F-02] [--python PY] | history",
+               _args(arg("what", nargs="?", default="run", choices=["run", "history"]), arg("--catalogue"), arg("--source"), arg("--fresh"), arg("--ref"), arg("--only"), arg("--python")),
+               cmd_acceptance, "0 不合格なし  1 不合格あり・記録が消えている", "zeyin acceptance --fresh ~/src/zeyin-agent", "watch, audit verify"),
     "mcp": ("始める", "MCP が使える AI から ZEYIN に乗る入口。子は bridge として動き、本人だけの操作は出さない", "[serve] | config [--host claude|codex|opencode|json]",
             _args(arg("what", nargs="?", default="serve", choices=["serve", "config"]), arg("--host", default="claude")), cmd_mcp, "0  64 host が違う",
             "zeyin mcp config --host claude", "status, stop"),

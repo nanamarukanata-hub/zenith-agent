@@ -1,5 +1,12 @@
 # ZEYIN Agent changelog
 
+## 0.26.0
+
+- New `zeyin acceptance`: run the tests that an acceptance catalogue (JSON) names for each acceptance ID on a fresh clone (`--fresh REPO [--ref R]`) or a source tree (`--source DIR`). Tests whose names carry the ID (`test_F02_...`) are picked up without listing them. Each ID ends as pass, fail, part (the mechanism passed but a live check remains, or a test was skipped), manual (not checked by machine; reason shown, never counted as a pass) or missing.
+- Every run is kept, failed runs included, in `ZEYIN_HOME/state/acceptance/`, and its digest goes into the ledger chain (new event type `acceptance.recorded`). `zeyin acceptance history` counts runs and passes per ID and fails when a chained record has been deleted, so nobody can keep only the green runs.
+- An `across_days` item compares the run with the last run from another day, ID by ID.
+- A test now fails when any module defines the same name twice or a dict literal repeats a key. Both silently keep the later one; an early draft of this release shadowed `zeyin accept` that way, and the acceptance run caught it.
+
 ## 0.25.2
 
 - `zeyin env service --execute` starts pueued through `zeyin-scheduler.service` when that unit is installed and the command runs outside it. A pueued started directly from a terminal or an agent tool can be cleaned up together with its caller; one started this way belongs to the unit and shows in `systemctl status`. Inside the unit it still starts pueued directly. Lost boot units are now restored before pueued is started, so the restored unit is the one that starts it.

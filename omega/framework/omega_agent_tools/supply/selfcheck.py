@@ -15,7 +15,8 @@ from ..govern import audit, protected
 SPAWN_OK = {"engine/stage.py", "engine/isolate.py", "cockpit/seats.py", "brain/store.py", "supply/env.py", "supply/guard.py", "supply/release.py", "supply/selfcheck.py",
             "supply/backup.py", "supply/launchers.py", "govern/approval.py", "ui/cli.py",
             "supply/services.py",  # 機械の常駐（pueued）だけ。席は起こさない。machine.install の判定と台帳を通る
-            "ui/mcp.py"}  # MCP の入口。決まった形の zeyin 命令を bridge として呼ぶだけ。席は zeyin の中の段が起こす
+            "ui/mcp.py",  # MCP の入口。決まった形の zeyin 命令を bridge として呼ぶだけ。席は zeyin の中の段が起こす
+            "govern/acceptance.py"}  # 受入試験。複製の試験を python で流し、git で版を読むだけ。席は起こさない
 CORE = ("engine", "govern", "cockpit", "brain", "supply", "ui")
 
 

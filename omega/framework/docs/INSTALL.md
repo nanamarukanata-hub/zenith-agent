@@ -103,6 +103,26 @@ HOME=/home/you ZEYIN_HOME=/home/you/.zeyin-agent ZEYIN_PRINCIPAL=scheduler /path
 
 常駐の単位が書いてある機械では、`zeyin env service --execute` は pueued を直に起こさず `systemctl restart zeyin-scheduler.service` を通す。端末や AI の道具から直に起こした常駐は、呼んだ側の後始末で一緒に消えることがあるため。単位を書いた機械で pueued が居なければ、`zeyin watch` は失敗として出す。
 
+## 受入試験（zeyin acceptance）
+
+受入の番号（A-01、F-02 など）ごとに、どの試験で確かめるかを目録（JSON）に書き、まっさらな複製で流す。流した回は、落ちた回も含めて `ZEYIN_HOME/state/acceptance/` に全部残し、台帳の鎖にも番号を書く。記録を消すと `zeyin acceptance history` が失敗として出す。
+
+```sh
+zeyin acceptance --fresh https://github.com/nanamarukanata-hub/zeyin-agent --ref main   # 目録は ZEYIN_HOME/acceptance.json
+zeyin acceptance --source ./omega/framework --only A-01,F-14
+zeyin acceptance history     # 番号ごとに、何回流して何回合格したか。日数
+```
+
+目録の形は `{"items": [{"id": "A-11", "tests": ["test_suit_engine.失敗.test_F05_..."], "needs": ["F-01"], "live": "…", "manual": "…", "across_days": true}]}`。
+
+- 番号を名前に含む試験（F-02 なら `test_F02_...`）は、書かなくても拾う。
+- `needs` は、ほかの番号が全部合格であること。
+- `manual` は機械では確かめない番号で、理由だけを出し、合格にしない。
+- `live` は、仕組みの試験は流すが実物の確認が残る番号で、「一部」にする。
+- `across_days` は、別の日の最後の回と番号ごとの結果を比べる。違えば不合格、比べられない番号があれば「一部」。
+
+合格した回だけを選ばないこと、緑になるまで流し直さないことは、記録が全部残ることで確かめられる。
+
 ## ほかの AI から乗る（MCP）
 
 MCP が使える AI（Claude Code・Codex・OpenCode など）は、`zeyin mcp` を通して ZEYIN に乗れる。
