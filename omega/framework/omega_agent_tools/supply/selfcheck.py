@@ -13,7 +13,8 @@ from ..govern import audit, protected
 
 # 子プロセスを起こしてよい場所。増えたら、どうして要るかを確かめてから足す。
 SPAWN_OK = {"engine/stage.py", "engine/isolate.py", "cockpit/seats.py", "brain/store.py", "supply/env.py", "supply/guard.py", "supply/release.py", "supply/selfcheck.py",
-            "supply/backup.py", "supply/launchers.py", "govern/approval.py", "ui/cli.py"}
+            "supply/backup.py", "supply/launchers.py", "govern/approval.py", "ui/cli.py",
+            "supply/services.py"}  # 機械の常駐（pueued）だけ。席は起こさない。machine.install の判定と台帳を通る
 CORE = ("engine", "govern", "cockpit", "brain", "supply", "ui")
 
 

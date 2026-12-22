@@ -175,6 +175,7 @@ event_types:
   - dist.delivered
   - dist.verified
   - governance.changed
+  - machine.changed
   - card.issued
   - card.revoked
   - checkpoint.signed
