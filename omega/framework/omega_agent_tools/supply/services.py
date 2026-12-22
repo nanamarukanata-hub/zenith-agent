@@ -101,26 +101,48 @@ def ensure(execute: bool = False, wait: float = 10.0) -> dict:
     if before["process"]:
         raise EnvError(f"pueued（pid {before['pid']}）は動いているのにソケットに繋がらない。止めずに報告する")
     stale = ([str(folder() / "pueue.pid")] if before["pid"] else []) + [s for s in before["sockets"] if s not in before["listening"]]
+    via = by_unit()
+    how = f"systemctl restart {UNIT}" if via else "pueued --daemonize"
     if not execute:
-        return {"did": "preview", "before": before, "would_remove": stale, "would_start": "pueued --daemonize"}
+        return {"did": "preview", "before": before, "would_remove": stale, "would_start": how}
     daemon = shutil.which("pueued", path=f"{bin_dir()}{os.pathsep}{os.environ.get('PATH', '')}")
     if not daemon:
         raise EnvError("pueued が無い。zeyin env plan で入れる")
     for path in stale:  # 番号の主がもう居ないことと、ソケットに誰も居ないことは上で確かめた
         Path(path).unlink(missing_ok=True)
-    # 常駐した子が出力の管を握ったままになるので、管は渡さない。理由は pueued 自身の記録に残る
-    done = subprocess.run([daemon, "--daemonize"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
-                          env=_clean_env(), start_new_session=True)
-    if done.returncode:
-        raise EnvError(f"pueued を起こせない（終了コード {done.returncode}）。{folder() / 'log'} を見る")
+    if via:
+        # 単位の中で、この命令がもう一度呼ばれて pueued を起こす。常駐は単位の持ち物になり、呼んだ端末が片付けられても残る
+        _systemctl("restart", UNIT)
+    else:
+        # 常駐した子が出力の管を握ったままになるので、管は渡さない。理由は pueued 自身の記録に残る
+        done = subprocess.run([daemon, "--daemonize"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
+                              env=_clean_env(), start_new_session=True)
+        if done.returncode:
+            raise EnvError(f"pueued を起こせない（終了コード {done.returncode}）。{folder() / 'log'} を見る")
     deadline = time.monotonic() + wait
     after = state()
     while after["state"] != "running" and time.monotonic() < deadline:
         time.sleep(0.25)
         after = state()
     if after["state"] != "running":
-        raise EnvError(f"起こしたが、{wait:.0f} 秒待ってもソケットに繋がらない")
-    return {"did": "started", "removed": stale, "before": before, "after": after}
+        raise EnvError(f"起こしたが、{wait:.0f} 秒待ってもソケットに繋がらない" + (f"。journalctl -u {UNIT} を見る" if via else ""))
+    return {"did": "started", "via": how, "removed": stale, "before": before, "after": after}
+
+
+def inside_unit() -> bool:
+    """いま常駐の単位の中（systemd が起こした命令）で動いているか。"""
+    try:
+        return any(line.rstrip().endswith("/" + UNIT) for line in Path("/proc/self/cgroup").read_text().splitlines())
+    except OSError:
+        return False
+
+
+def by_unit() -> bool:
+    """常駐の単位が書いてあり、その外から起こすなら、単位を通して起こす。
+
+    端末や道具の中から直に起こした pueued は、呼んだ側の後始末で一緒に消えることがある（起こして10分以内に消えた機械がある）。
+    単位を通せば常駐は単位の持ち物になり、systemctl status でも見える。"""
+    return (unit_dir() / UNIT).exists() and not inside_unit() and bool(shutil.which("systemctl"))
 
 
 UNIT = "zeyin-scheduler.service"

@@ -57,6 +57,15 @@ class 見張り(SuitCase):
         self.assertEqual((row["level"], row["next"]), ("fail", "zeyin env service --execute"))
         self.assertIn(services.TIMER, row["detail"])
 
+    def test_起動時の単位を書いた機械で常駐が居なければ失敗(self):
+        absent = {"state": "absent", "pid": None, "waiting": 0}
+        with mock.patch.object(services, "state", return_value=absent):
+            self.assertEqual({r["check"]: r for r in watch.run(record=False)["checks"]}["scheduler"]["level"], "warn", "入れていない機械では注意だけ")
+            services._save(services.units("/opt/z/bin/zeyin"))
+            row = {r["check"]: r for r in watch.run(record=False)["checks"]}["scheduler"]
+        self.assertEqual((row["level"], row["next"]), ("fail", "zeyin env service --execute"))
+        self.assertIn("居ない", row["detail"])
+
     def test_点検が落ちても_落ちたことが失敗として残る(self):
         with mock.patch.object(services, "state", side_effect=OSError("壊れた")):
             got = watch.run(record=False)

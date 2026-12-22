@@ -101,6 +101,8 @@ HOME=/home/you ZEYIN_HOME=/home/you/.zeyin-agent ZEYIN_PRINCIPAL=scheduler /path
 
 この命令は pueued を起こし、消えた単位を `state/env/boot.json` の記録どおりに書き戻す（`machine.service`、R-045）。戻すのは、記録の中身から計り直した番号が台帳に残る最後の書き込みと合うときだけ。記録を書き換えた単位は戻さず、失敗として出す。単位が消えたことは `zeyin watch` でも失敗として出る。
 
+常駐の単位が書いてある機械では、`zeyin env service --execute` は pueued を直に起こさず `systemctl restart zeyin-scheduler.service` を通す。端末や AI の道具から直に起こした常駐は、呼んだ側の後始末で一緒に消えることがあるため。単位を書いた機械で pueued が居なければ、`zeyin watch` は失敗として出す。
+
 ## ほかの AI から乗る（MCP）
 
 MCP が使える AI（Claude Code・Codex・OpenCode など）は、`zeyin mcp` を通して ZEYIN に乗れる。

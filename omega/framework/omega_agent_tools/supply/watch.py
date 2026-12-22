@@ -56,8 +56,11 @@ def _checks():
         got = services.state()
         if got["state"] == "running":
             return "ok", f"pueued pid {got['pid']}・待ちの仕事 {got['waiting']}", None
-        level = "fail" if got["state"] == "dead" else "warn"
-        return level, f"pueued が{'止まっている' if level == 'fail' else '入っていない'}", "zeyin env service --execute"
+        # 起動時の単位を書いた機械では、常駐は居るはずの物。居なければ「入っていない」ではなく失敗
+        expected = services.UNIT in ((services.saved() or {}).get("units") or {})
+        if got["state"] == "dead" or expected:
+            return "fail", "pueued が止まっている" + ("（起動時の単位を書いた機械なのに居ない）" if got["state"] != "dead" else ""), "zeyin env service --execute"
+        return "warn", "pueued が入っていない", "zeyin env service --execute"
 
     def boot():
         from . import services

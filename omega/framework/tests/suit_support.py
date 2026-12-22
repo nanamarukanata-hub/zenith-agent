@@ -65,6 +65,7 @@ class SuitCase(unittest.TestCase):
             os.environ.pop(name, None)
         os.environ["ZEYIN_HOME"] = str(self.tmp / "home")
         os.environ["ZEYIN_CHECKPOINTS"] = str(self.tmp / "checkpoints")
+        os.environ["ZEYIN_SYSTEMD_DIR"] = str(self.tmp / "systemd")  # 試験は本物の /etc/systemd を見ない・触らない
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
         self.repo = self.tmp / "repo"

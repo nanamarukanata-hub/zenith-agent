@@ -654,34 +654,38 @@ def cmd_env(a) -> Out:
     if a.what == "service":
         from ..supply import services
         gate = machine_gate("常駐の起こし直し", "machine.service") if a.execute else None
+        diagnostics, after = [], []
+        # 再起動で /etc を忘れる機械では、起動時の単位も消える。記録どおりの中身で、台帳の番号と合うときだけ書き戻す。
+        # 常駐より先に戻す：単位があれば、常駐は単位を通して起こす（呼んだ端末が片付けられても残る）
+        saved = services.saved()
+        lost = services.drift(saved) if saved else []
+        boot = {"lost": lost, "restored": [], "refused": None}
+        if lost and a.execute:
+            actual = services.content_digest(saved)  # 記録の自己申告（sha256 欄）は信じない
+            if last_boot_digest(Ledger()) == actual:
+                boot["restored"] = services.restore(saved)
+                machine_event(gate, ("service", "boot-units", actual), "restored")
+                after.append(f"起動時の単位を記録どおりに戻した: {', '.join(lost)}")
+            else:
+                boot["refused"] = "記録の中身が、台帳に残る最後の書き込みと合わない"
+                after.append(f"{P('bad', '[失敗]')} 起動時の単位が消えているが、記録が台帳と合わないので戻さない: {', '.join(lost)}")
+                diagnostics.append({"class": "CONTRACT_VIOLATION", "reason": boot["refused"], "evidence": "state/env/boot.json", "next_action": "zeyin env service --boot"})
+        elif lost:
+            after.append(f"起動時の単位が消えている: {', '.join(lost)}（--execute で記録どおりに戻す）")
         got = services.ensure(execute=a.execute)
+        got["boot"] = boot
         if gate and got["did"] == "started":
             machine_event(gate, ("service", "pueued", audit.digest(got["after"])), "started")
         b = got["before"]
         text = f"pueued  {b['state']}  pid {b['pid'] or '—'}  ソケット {'繋がる' if b['listening'] else '繋がらない'}  待ちの仕事 {b['waiting']}"
         if got["did"] == "preview":
-            text += f"\n予行です。片付ける: {', '.join(got['would_remove']) or 'なし'}\n起こすには: zeyin env service --execute"
+            text += f"\n予行です。片付ける: {', '.join(got['would_remove']) or 'なし'}\n起こすには: zeyin env service --execute（{got['would_start']}）"
+            diagnostics.insert(0, {"class": "SPAWN_FAILED", "reason": "pueued が動いていない", "evidence": "socket", "next_action": "zeyin env service --execute"})
         elif got["did"] == "started":
-            text += f"\n片付けた: {', '.join(got['removed']) or 'なし'}\n起こした: pid {got['after']['pid']}"
-        diagnostics = [] if got["did"] != "preview" else [{"class": "SPAWN_FAILED", "reason": "pueued が動いていない", "evidence": "socket", "next_action": "zeyin env service --execute"}]
-        # 再起動で /etc を忘れる機械では、起動時の単位も消える。記録どおりの中身で、台帳の番号と合うときだけ書き戻す
-        saved = services.saved()
-        lost = services.drift(saved) if saved else []
-        got["boot"] = {"lost": lost, "restored": [], "refused": None}
-        if lost and a.execute:
-            actual = services.content_digest(saved)  # 記録の自己申告（sha256 欄）は信じない
-            if last_boot_digest(Ledger()) == actual:
-                got["boot"]["restored"] = services.restore(saved)
-                machine_event(gate, ("service", "boot-units", actual), "restored")
-                text += f"\n起動時の単位を記録どおりに戻した: {', '.join(lost)}"
-            else:
-                got["boot"]["refused"] = "記録の中身が、台帳に残る最後の書き込みと合わない"
-                text += f"\n{P('bad', '[失敗]')} 起動時の単位が消えているが、記録が台帳と合わないので戻さない: {', '.join(lost)}"
-                diagnostics.append({"class": "CONTRACT_VIOLATION", "reason": got["boot"]["refused"], "evidence": "state/env/boot.json", "next_action": "zeyin env service --boot"})
-        elif lost:
-            text += f"\n起動時の単位が消えている: {', '.join(lost)}（--execute で記録どおりに戻す）"
-        bad = got["did"] not in ("nothing", "started") or (lost and not got["boot"]["restored"])
-        return Out(got, exit=1 if bad else 0, outcome={"nothing": "ok", "started": "started"}.get(got["did"], "preview") if not got["boot"]["restored"] else "restored", text=text,
+            text += f"\n片付けた: {', '.join(got['removed']) or 'なし'}\n起こした: pid {got['after']['pid']}（{got['via']}）"
+        text += "".join("\n" + line for line in after)
+        bad = got["did"] not in ("nothing", "started") or (lost and not boot["restored"])
+        return Out(got, exit=1 if bad else 0, outcome={"nothing": "ok", "started": "started"}.get(got["did"], "preview") if not boot["restored"] else "restored", text=text,
                    diagnostics=diagnostics)
     if a.what == "rebuild":
         from ..supply import rebuild

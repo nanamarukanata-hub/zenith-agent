@@ -1,5 +1,11 @@
 # ZEYIN Agent changelog
 
+## 0.25.2
+
+- `zeyin env service --execute` starts pueued through `zeyin-scheduler.service` when that unit is installed and the command runs outside it. A pueued started directly from a terminal or an agent tool can be cleaned up together with its caller; one started this way belongs to the unit and shows in `systemctl status`. Inside the unit it still starts pueued directly. Lost boot units are now restored before pueued is started, so the restored unit is the one that starts it.
+- `zeyin watch` reports a missing pueued as a failure, not a warning, on a machine where the scheduler unit was written. A machine that never installed it still gets a warning.
+- Tests point `ZEYIN_SYSTEMD_DIR` at a temporary folder, so they never read or touch the real `/etc/systemd`.
+
 ## 0.25.1
 
 - Machines that forget `/etc` on reboot (an overlay root whose upper layer lives in memory, or tmpfs): `zeyin env service --boot` now detects this and prints the one line to call from something that always runs at boot. `zeyin env service --execute` then starts pueued and writes back the boot units exactly as recorded in `state/env/boot.json`, only when the digest recomputed from that content matches the last boot-unit write in the ledger (`machine.service`, so the `scheduler` origin may do it). A tampered record is refused and reported. `zeyin watch` has a new `boot` check that fails when recorded units are missing or changed.

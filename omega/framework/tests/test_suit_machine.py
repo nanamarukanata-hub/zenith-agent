@@ -482,6 +482,40 @@ class 常駐(SuitCase):
         events = [(e["actor"]["principal"], e["outcome"], e["authority"]["rule"]) for e in Ledger().events() if (e.get("object") or {}).get("ref") == "boot-units"]
         self.assertEqual(events, [("pilot", "written", "R-044"), ("scheduler", "restored", "R-045")])
 
+    def test_単位があれば単位を通して起こし_単位の中からは直に起こす(self):
+        (self.tmp / "systemd").mkdir()
+        (self.tmp / "systemd" / services.UNIT).write_text("[Service]\n")
+        with mock.patch.object(services.shutil, "which", return_value="/usr/bin/systemctl"):
+            self.assertTrue(services.by_unit())
+            with mock.patch.object(services, "inside_unit", return_value=True):
+                self.assertFalse(services.by_unit(), "単位の中から同じ単位を呼び直さない")
+        self.assertEqual(services.ensure()["would_start"], f"systemctl restart {services.UNIT}" if services.by_unit() else "pueued --daemonize")
+        executable(self.tmp / "local-bin" / "pueued", b"#!/bin/sh\n")
+        os.environ["ZEYIN_BIN"] = str(self.tmp / "local-bin")
+        held, calls = [], []
+
+        def restart(*args):
+            calls.append(args)
+            self.assertFalse(self.sock.exists(), "古いソケットは起こす前に片付ける")
+            s = socket.socket(socket.AF_UNIX)
+            s.bind(str(self.sock))
+            s.listen()
+            held.append(s)
+            (self.dir / "pueue.pid").write_text(str(os.getpid()))
+
+        try:
+            with mock.patch.object(services, "by_unit", return_value=True), mock.patch.object(services, "_systemctl", side_effect=restart), \
+                 mock.patch.object(services.subprocess, "run", side_effect=AssertionError("直には起こさない")), \
+                 mock.patch.object(services, "_alive", lambda pid: pid == os.getpid()):
+                got = services.ensure(execute=True, wait=3)
+        finally:
+            for s in held:
+                s.close()
+        self.assertEqual(calls, [("restart", services.UNIT)])
+        self.assertEqual((got["did"], got["via"], got["after"]["state"]), ("started", f"systemctl restart {services.UNIT}", "running"))
+        (self.tmp / "systemd" / services.UNIT).unlink()
+        self.assertFalse(services.by_unit(), "単位が無ければ直に起こす")
+
     def test_古い物を片付けて起こし_繋がるまで待つ(self):
         executable(self.tmp / "local-bin" / "pueued", b"#!/bin/sh\n")
         os.environ["ZEYIN_BIN"] = str(self.tmp / "local-bin")
