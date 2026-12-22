@@ -16,7 +16,7 @@ from pathlib import Path
 from ..cockpit import packet, seats
 from ..govern import audit, policy, protected
 from ..govern.redact import mask, secret_values
-from . import gates, isolate, stop
+from . import gates, isolate, stop, usage
 from .ledger import Conflict, Ledger, now
 from .paths import codes, home, limits, load
 from .stage import failure, run_stage, write_json
@@ -48,12 +48,14 @@ def folder(run_id) -> Path:
 
 def validate_task(task: dict) -> dict:
     known = {"goal", "accept", "project", "repo", "domain", "writable", "tests", "checks", "sources", "seats", "disposable", "carry_dirty",
-             "voices", "facts", "intended", "characters", "wall_s", "work", "branch", "at", "persona", "state"}
+             "voices", "facts", "intended", "characters", "wall_s", "tokens", "work", "branch", "at", "persona", "state"}
     extra, missing = set(task) - known, [k for k in ("goal", "project") if not str(task.get(k) or "").strip()]
     if missing or extra:
         raise Halt("CONTRACT_VIOLATION", f"依頼の欄: 足りない {missing}、知らない {sorted(extra)}", "task.json")
     if len(task["goal"].encode()) > 60000 or "\0" in task["goal"]:
         raise Halt("CONTRACT_VIOLATION", "依頼が長すぎるか、読めない文字がある", "task.json")
+    if task.get("tokens") is not None and (not isinstance(task["tokens"], int) or isinstance(task["tokens"], bool) or task["tokens"] < 1):
+        raise Halt("CONTRACT_VIOLATION", "tokens（トークンの上限）は1以上の整数で書く", "task.json")
     return task
 
 
@@ -100,7 +102,7 @@ def plan(template: str, task: dict, principal: str) -> dict:
             "task_sha256": audit.digest(task), "repo": str(repo) if repo else None, "base": base, "stages": rows, "problems": problems,
             "writable": task.get("writable") or ([] if domain != "coding" else ["."]), "tests": task.get("tests") or [],
             "target_kind": "disposable" if task.get("disposable") or repo is None else "registered", "protected_ready": protected.ready(),
-            "standards": gates.standards_version(), "wall_s": task.get("wall_s"), "carry_dirty": bool(task.get("carry_dirty"))}
+            "standards": gates.standards_version(), "wall_s": task.get("wall_s"), "tokens": task.get("tokens"), "carry_dirty": bool(task.get("carry_dirty"))}
     return {**body, "plan_digest": audit.digest(body)}
 
 
@@ -151,7 +153,7 @@ class Engine:
         write = any(s["write"] for s in planned["stages"])
         run = {"schema": "zeyin/run@1", "run_id": run_id, "template": template, "domain": planned["domain"], "target_repo": planned["repo"],
                "base_commit": planned["base"], "profile": planned["profile"], "task_sha256": planned["task_sha256"],
-               "budget": {"wall_s": int(task.get("wall_s") or 7200), "tokens": None, "cost": None}, "created_by": principal, "created_at": now()}
+               "budget": {"wall_s": int(task.get("wall_s") or 7200), "tokens": task.get("tokens"), "cost": None}, "created_by": principal, "created_at": now()}
         where = folder(run_id)
         where.mkdir(parents=True, mode=0o700)
         write_json(where / "task.json", task)
@@ -326,6 +328,9 @@ class Flow:
             raise Halt("STOPPED", "停止要求を受けた", "STOP", "stopped")
         if time.monotonic() > self.deadline:
             raise Halt("BUDGET_EXCEEDED", "run 全体の時間予算を使い切った")
+        over = usage.check(self.ledger, self.run_id)  # トークンの上限（報告の無い段があれば、量が分からないので止まる）
+        if over:
+            raise Halt("BUDGET_EXCEEDED", over, "usage")
         # 2 搭乗証
         seat = seats.get(spec["seat"])
         status, held, why = seats.card(seat)

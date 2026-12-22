@@ -230,6 +230,13 @@ class 供給(SuitCase):
                 self.assertEqual({f["file"] for f in guard.push_check(Path("."), "https://github.com/a/b", expect="a/b", base=base)["findings"]}, {"new.md"})
             finally:
                 os.chdir(here)
+            # 変えたファイルでも、もう出ていた行は数えず、足した行だけを数える
+            (self.repo / "old.md").write_text("fixture ghp_abcdefghijklmnopqrst\nただの文\n")  # push-check: fixture
+            got = guard.push_check(self.repo, "https://github.com/a/b", expect="a/b", base=base)
+            self.assertEqual({f["file"] for f in got["findings"]}, {"new.md"})
+            (self.repo / "old.md").write_text("fixture ghp_abcdefghijklmnopqrst\nfixture ghp_aaaabbbbccccddddeeee\n")  # push-check: fixture
+            got = guard.push_check(self.repo, "https://github.com/a/b", expect="a/b", base=base)
+            self.assertEqual(sorted((f["file"], f["line"]) for f in got["findings"] if f["file"] != "new.md"), [("old.md", 2)])
 
     def test_偽の値の印と_コードのkeyは数えない(self):
         root = self.tmp / "fx"

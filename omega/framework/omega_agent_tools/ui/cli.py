@@ -145,6 +145,13 @@ def show_run(s) -> str:
     lines = [f"{s['id']}  {s['team']}  {s['project']}", f"実行  {P.state(s['phase'])}   候補  {P.state(s['candidates'][-1]['state']) if s['candidates'] else '[なし]'}   反映  " +
              (P.state(s["effects"][-1]["state"]) if s["effects"] else "[未申請]"), ""]
     lines.append(table([[x["stage"], x["attempt"], x["seat"], "終わった" if x["state"] == "ok" else "失敗" if x["failure"] else x["state"], (x["failure"] or {}).get("class", "")] for x in s["stages"]], ["段", "回", "席", "結果", "分類"]) if s["stages"] else "段はまだ始まっていない")
+    u = s.get("usage")
+    if u and u["stages"]:
+        m = u["measured"]
+        lines.append(f"使用量  {'実測' if u['basis'] == 'measured' else '一部だけ実測' if u['basis'] == 'partial' else '報告なし'}"
+                     + (f"  入力 {m['input_tokens']}・出力 {m['output_tokens']}（計 {m['total']}）" if u["basis"] != "none" else "")
+                     + (f"  報告の無い段 {len(u['unreported'])}" if u["unreported"] else "") + "  費用 不明（推計しない）"
+                     + (f"  上限 {u['budget']['tokens']}" if u["budget"]["tokens"] else ""))
     if s["failure"]:
         lines += ["", failure_view(P, {**s["failure"], "stage": s["stages"][-1]["stage"] if s["stages"] else "始まる前"})]
     return "\n".join(lines)
@@ -178,6 +185,8 @@ def cmd_run(a) -> Out:
             return Out(old, run_id=a.run, text="旧記録\n" + failure_view(P, {"stage": old["stage"], "class": "UNKNOWN", "reason": old["reason"], "evidence": old["missing_reason"], "next_action": "zeyin version --verify"}))
         raise
     if a.what == "show":
+        from ..engine import usage
+        s["usage"] = usage.of_run(ledger, a.run)
         return Out(s, run_id=a.run, text=show_run(s))
     if a.what == "swap":
         if not a.role or not a.seat:
@@ -766,7 +775,9 @@ def cmd_backup(a) -> Out:
         machine_event(gate, ("backup", a.snapshot, audit.digest(got)), "restored" if got["ok"] else "failed")
         proof = got["ledger"] or {}
         return Out(got, exit=0 if got["ok"] else 70, outcome="restored" if got["ok"] else "failed",
-                   text=f"戻した: {got['to']}  ファイル {got['files']} 件\n台帳 {proof.get('events', '—')} 件・整合 {proof.get('integrity', '—')}・鎖 {proof.get('chain', '—')}\n次: {got['next']}" + (f"\n{got['note']}" if got["note"] else ""))
+                   text=f"戻した: {got['to']}  ファイル {got['files']} 件\n台帳 {proof.get('events', '—')} 件・整合 {proof.get('integrity', '—')}・鎖 {proof.get('chain', '—')}"
+                        + (f"\n今の世代として始め直した: 承認 {len(got['sealed']['revoked'])} 件を取り消し、動いていた run {len(got['sealed']['stopped'])} 件を止めた（続けるなら今の許可で）" if got.get("sealed") else "")
+                        + f"\n次: {got['next']}" + (f"\n{got['note']}" if got["note"] else ""))
     got = backup.run(Ledger())
     return Out(got, exit=0 if got["ok"] else 70, outcome="done", text=f"退避して、復元で確かめた: 台帳 {got['restored']['events']} 件・整合 {got['restored']['integrity']}・鎖 {got['restored']['chain']}\n{got['note']}")
 

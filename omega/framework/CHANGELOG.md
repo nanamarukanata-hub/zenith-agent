@@ -1,5 +1,13 @@
 # ZEYIN Agent changelog
 
+## 0.27.0
+
+- Restoring a backup (`zeyin backup restore`) now starts the restored ledger as the current generation. A backup does not know what was used or revoked after it was taken, so every approval that was live in it is revoked (the owner grants again), and every run that was moving gets its generation advanced and is stopped with exit 13 (results from the old generation are never taken; continue with `zeyin run resume` under today's permissions). Effects whose outcome is unknown stay as they are and are still queried, never resent. The seal is checked against the chain again, and the restore output says how many approvals and runs it touched.
+- Usage per run: `zeyin run show` adds what seats reported (input and output tokens), keeps stages that reported nothing apart, never estimates and shows cost as unknown. A task may set `tokens` (a positive integer). Before each stage, a run with that limit stops with BUDGET_EXCEEDED when the measured total has reached it, or when any earlier stage did not report its usage, because then the amount used is not known. Stages that never launched a seat are not counted.
+- `zeyin-novel without SCENE --beat ID` drops one decision from a scene plan and lists every later beat that loses its basis, with the prerequisite or resource that went missing. The loss propagates. It is judged from the plan's links, not from how often a name or a move appears in the prose.
+- `zeyin push-check --base` no longer counts a line in a changed file that was already in the same file at the base (it was already public); added lines are still checked twice, in the files and in the commit history.
+- `zeyin acceptance` runs its test child without `-P` (Python 3.10) and with UTF-8 output; the result line is ASCII JSON (Windows).
+
 ## 0.26.0
 
 - New `zeyin acceptance`: run the tests that an acceptance catalogue (JSON) names for each acceptance ID on a fresh clone (`--fresh REPO [--ref R]`) or a source tree (`--source DIR`). Tests whose names carry the ID (`test_F02_...`) are picked up without listing them. Each ID ends as pass, fail, part (the mechanism passed but a live check remains, or a test was skipped), manual (not checked by machine; reason shown, never counted as a pass) or missing.

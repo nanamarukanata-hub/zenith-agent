@@ -11,7 +11,7 @@ from .binding import bind, load, lookup, read_text, request
 from .hosts import STUDIO, adapt, bundle, routes
 from .ingest import ingest
 from .review import inspect, blind
-from .scene import prepare, require
+from .scene import prepare, require, without
 
 
 def options():
@@ -42,6 +42,9 @@ def options():
     a.add_argument("first")
     a.add_argument("second")
     a.add_argument("--out", required=True)
+    a = sub.add_parser("without", help="drop one beat (a decision) and list the later beats that lose their basis")
+    a.add_argument("scene")
+    a.add_argument("--beat", required=True)
     for key in ("plan", "inspect"):
         a = sub.add_parser(key, help="compile an offline scene" if key == "plan" else "audit UTF-8 prose")
         a.add_argument("scene")
@@ -92,6 +95,8 @@ def dispatch(a):
     if a.op == "blind":
         return blind(read_text(a.first), read_text(a.second), a.out)
     doc = load(a.scene)
+    if a.op == "without":
+        return without(doc, a.beat)
     binding = bind(a.engine) if a.engine else None
     if a.op == "inspect":
         return inspect(doc, read_text(a.draft), load(a.speakers) if a.speakers else None, binding)

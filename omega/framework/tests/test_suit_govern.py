@@ -146,6 +146,30 @@ class 承認(SuitCase):
         self.ledger.revoke(ap["id"])
         self.assertEqual((self.engine.go(run_id, "owner"), self.calls()), (11, []))
 
+    def test_S15_古い退避を戻すと_承認は出し直し_動いていた_run_は今の世代で止まる(self):
+        from omega_agent_tools.engine.ledger import Ledger
+        from omega_agent_tools.supply import backup
+        self.seat("other", "B系", ["propose", "read", "review", "plan"], external=True)
+        self.card("other")
+        ap = approval.grant(self.ledger, "provider.share", run.share_scope(seats.get("other"), "coding", "internal"), principal="owner", proof="会話", standing=True)
+        run_id = self.engine.start("team", self.task(), principal="owner", allow_edits=True)
+        before = self.ledger.run(run_id)
+        self.assertIn(before["state"], backup.MOVING)
+        copy = self.tmp / "restored.db"
+        self.ledger.snapshot(copy)  # 退避の写し：承認が生きていて、run が動いている時点
+        sealed = backup.seal(copy, "snap-1")
+        self.assertEqual((sealed["revoked"], sealed["stopped"]), ([ap["id"]], [run_id]))
+        restored = Ledger(copy)
+        self.addCleanup(restored.close)
+        self.assertEqual(restored.approvals(), [], "退避の時点で生きていた承認は、戻しても使えない（本人が出し直す）")
+        got = restored.run(run_id)
+        self.assertEqual((got["state"], got["generation"], got["exit_code"]), ("stopped", before["generation"] + 1, 13))
+        with self.assertRaises(Conflict):
+            restored.move_run(run_id, "running", generation=before["generation"])  # 古い世代の結果は採らない
+        self.assertEqual([p for p in restored.verify() if "控えが無い" not in p], [], "始め直した記録も鎖に通る")
+        self.assertEqual(json.loads(restored.one("SELECT value FROM meta WHERE key=?", ("restored",))["value"])["snapshot"], "snap-1")
+        self.assertEqual([a["id"] for a in self.ledger.approvals()], [ap["id"]], "今の台帳には触らない")
+
     def test_出どころ不明と予約は実行できない_搭乗証が無ければ動かない(self):
         self.go(principal="unknown")
         self.assertEqual((self.code, self.calls()), (10, []))

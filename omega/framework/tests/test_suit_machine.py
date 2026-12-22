@@ -284,6 +284,8 @@ class 復元(SuitCase):
         self.assertTrue((self.tmp / "restored/ledger.db").is_file())
         self.assertTrue((self.tmp / "restored/environment.yaml").is_file())
         self.assertFalse((self.tmp / "restored/backup-staging").exists())
+        self.assertEqual((got["sealed"]["snapshot"], got["sealed"]["revoked"], got["sealed"]["stopped"]), ("latest", [], []), "戻した台帳は今の世代として始め直す")
+        self.assertEqual(got["ledger"]["before_seal"], got["ledger"]["events"], "取り消す物が無ければ記録も増えない")
 
 
 class 作り直し(SuitCase):

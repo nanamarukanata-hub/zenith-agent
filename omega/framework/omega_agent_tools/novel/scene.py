@@ -185,6 +185,41 @@ def simulate(doc, selected):
     return actions, stock, pins
 
 
+def without(doc, removed):
+    """Ensemble causality (S-10): drop one decision (a beat) and report every later beat that loses its basis.
+
+    Judged only from the plan's links -- prerequisites (after) and resources (spend/gain) -- never from how often a
+    name or a move appears in the prose. A beat that loses its basis is dropped too, so the loss propagates."""
+    require(isinstance(doc.get("beats"), list) and doc["beats"], "empty plan")
+    require(isinstance(doc.get("stock"), dict), "expected stock object")
+    ids = [ident(b["id"]) for b in doc["beats"]]
+    require(removed in ids, "unknown beat: " + str(removed))
+    stock = {ident(k): number(v) for k, v in doc["stock"].items()}
+    gone, broken, first = {removed}, [], next(b for b in doc["beats"] if b["id"] == removed)
+    for beat in doc["beats"]:
+        bid = beat["id"]
+        if bid == removed:
+            continue
+        reasons, trial = [], dict(stock)
+        lost = [p for p in names(beat.get("after", [])) if p in gone]
+        if lost:
+            reasons.append("prerequisite gone: " + ", ".join(lost))
+        for resource, amount in (beat.get("spend") or {}).items():
+            require(resource in trial, "undeclared resource")
+            trial[resource] -= number(amount)
+            if trial[resource] < 0:
+                reasons.append(f"not enough {resource} (short by {-trial[resource]})")
+        if reasons:
+            gone.add(bid)
+            broken.append({"beat": bid, "actor": beat["actor"], "action": label(beat["action"]), "marker": beat.get("marker"), "reasons": reasons})
+            continue
+        stock = trial
+        for resource, amount in (beat.get("gain") or {}).items():
+            require(resource in stock, "undeclared resource")
+            stock[resource] += number(amount)
+    return {"removed": removed, "actor": first["actor"], "broken": broken, "intact": [b for b in ids if b not in gone], "stock": stock}
+
+
 def prepare(doc, binding=None):
     fields(doc, "schema series branch episode confirmed scope pov goal stop balance style cast sources facts "
            "required stock beats avoid length", "strict binding")
