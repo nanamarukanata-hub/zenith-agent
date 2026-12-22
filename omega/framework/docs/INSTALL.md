@@ -82,6 +82,17 @@ zeyin env service --boot --remove --execute
 
 `dist deliver --execute` は配布先を書き換えるので、本人の承認が要る（R-022）。予行が出す番号に対して、本人が `zeyin approve --action dist.deliver --scope <配布先> --sha256 <番号> --proof …` で許す。承認は1回で消える。
 
+## ほかの AI から乗る（MCP）
+
+MCP が使える AI（Claude Code・Codex・OpenCode など）は、`zeyin mcp` を通して ZEYIN に乗れる。
+
+```sh
+zeyin mcp config --host claude     # Claude Code へ登録する命令を出す（codex・opencode・json も）
+```
+
+道具は、決まった形の zeyin 命令に写すだけ（状態・run の一覧と中身・team の予行と実行・止める・検証の計算し直し・doctor・selfcheck・env plan/verify・配布先の状態・手順書・記憶を引く・監査の鎖）。
+子の命令は必ず `bridge` として動くので、採用・承認・公開・規則の変更・道具を入れることはできない。本人だけの操作は道具に無い。team の実行には予行が返した番号が要り、実行は裏で走る（`zeyin_runs` で追い、`zeyin_stop` で止める）。
+
 ## この機械だけの設定
 
 `~/.zeyin-agent`（`ZEYIN_HOME`）に置く。どれも公開しない。配布物の見本より、こちらが勝つ。

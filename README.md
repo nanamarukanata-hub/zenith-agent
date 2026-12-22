@@ -17,7 +17,7 @@ write access to cgroup v2; without it ZEYIN still runs and reports a stop as
 unconfirmed.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/nanamarukanata-hub/zeyin-agent/zeyin-agent-v0.23.0/omega/framework/install.sh
+curl -fsSLO https://raw.githubusercontent.com/nanamarukanata-hub/zeyin-agent/zeyin-agent-v0.24.0/omega/framework/install.sh
 less install.sh   # read it first: it downloads one pinned release and checks it against SHA256SUMS
 sh install.sh     # installs into ~/.local/share/zeyin/venv; no sudo, no PATH or shell-file changes
 ```
@@ -44,6 +44,8 @@ zeyin accept <run>                          # owner only
 zeyin stop --now <run>                      # works even when the ledger or the screen is broken
 ```
 
+Other AIs can board through MCP: `zeyin mcp config --host claude` (or `codex`, `opencode`, `json`) prints how to register it. Every MCP tool maps to one fixed `zeyin` command and runs as the `bridge` origin, which cannot accept, approve, publish or change rules.
+
 Until you list your protected services in `~/.zeyin-agent/protected.yaml`, jobs
 run only on disposable repositories. Machine-only settings (protected services,
 seat paths, memory sources, private words) live in `~/.zeyin-agent` and are never
@@ -66,7 +68,7 @@ kept under `zeyin legacy`. ZEYIN Novel is under `zeyin novel`
 
 ## Status
 
-0.23 is not 1.0. The second-day acceptance run and a third model family are
+0.24 is not 1.0. The second-day acceptance run and a third model family are
 still open. The new engine and its tests run on Linux only.
 
 ## Documentation

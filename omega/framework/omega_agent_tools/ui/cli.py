@@ -709,6 +709,18 @@ def cmd_backup(a) -> Out:
     return Out(got, exit=0 if got["ok"] else 70, outcome="done", text=f"退避して、復元で確かめた: 台帳 {got['restored']['events']} 件・整合 {got['restored']['integrity']}・鎖 {got['restored']['chain']}\n{got['note']}")
 
 
+def cmd_mcp(a) -> Out:
+    from . import mcp
+    if a.what == "config":
+        try:
+            text = mcp.config(a.host)
+        except ValueError as e:
+            raise Usage(str(e)) from None
+        return Out({"host": a.host, "config": text}, text=text)
+    mcp.serve()  # 標準入出力は MCP の会話に使う
+    raise SystemExit(0)  # 会話が終わったあとに、この命令の封筒を標準出力へ書かない
+
+
 def cmd_runbook(a) -> Out:
     from ..govern import runbooks
     if not a.name:
@@ -900,6 +912,9 @@ COMMANDS = {
     "dist": ("供給", "スキルの束を作る・照合する・受領を記録する", "build --target T --source DIR | verify --source 束 [--deployed DIR] [--target T] | receipt --target T --bundle B | status | check [--target T] | deliver --target T [--execute] | rollback ID --execute",
              _args(arg("what", choices=["build", "verify", "receipt", "status", "check", "deliver", "rollback"]), arg("id", nargs="?"), arg("--target"), arg("--source"), arg("--vessel", default="plain", choices=["plain", "claude", "chatgpt"]), F("--split"), F("--execute"), arg("--deployed"), arg("--bundle")), cmd_dist, "0  1 不一致  2 照合不能", "zeyin dist build --target chatgpt --source skills --vessel chatgpt", "catalog"),
     "push-check": ("供給", "外へ送る前に、送り先・秘密・私的な語・履歴を調べる", "[--remote R] [--expect 所有者/名前] [--base 版]", _args(arg("--repo"), arg("--remote", default="origin"), arg("--expect"), arg("--base")), cmd_push_check, "0 送ってよい  10 送らない", "zeyin push-check --remote origin", "version"),
+    "mcp": ("始める", "MCP が使える AI から ZEYIN に乗る入口。子は bridge として動き、本人だけの操作は出さない", "[serve] | config [--host claude|codex|opencode|json]",
+            _args(arg("what", nargs="?", default="serve", choices=["serve", "config"]), arg("--host", default="claude")), cmd_mcp, "0  64 host が違う",
+            "zeyin mcp config --host claude", "status, stop"),
     "runbook": ("調べる", "手順書を引く。失敗の種類（AUTH_EXPIRED など）からも引ける", "[名前 | 失敗の種類]", _args(arg("name", nargs="?")), cmd_runbook, "0  64 無い", "zeyin runbook stop", "doctor, stop"),
     "config": ("調べる", "いまの設定を見る", "show", _args(arg("what", choices=["show"], nargs="?", default="show")), cmd_config, "0", "zeyin config show", "doctor"),
     "version": ("調べる", "版を出す・全部の宣言と起動子を照合する", "[--verify]", _args(F("--verify")), cmd_version, "0  1 ずれている", "zeyin version --verify", "selfcheck"),

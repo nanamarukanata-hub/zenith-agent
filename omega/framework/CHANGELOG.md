@@ -1,5 +1,11 @@
 # ZEYIN Agent changelog
 
+## 0.24.0 — 2026-12-23
+
+Any AI that speaks MCP can board the suit.
+
+- `zeyin mcp` lets any AI that speaks MCP board the suit (stdio, standard library only). Each tool maps to one fixed `zeyin` command: status, runs, run details, team preview and execute, stop, verify, doctor, selfcheck, env plan/verify, distribution status, runbooks, memory query and the audit chain. Values are passed as `--opt=value` and the task text after `--`, so nothing a client sends can become a flag. Every command runs as the `bridge` origin, which cannot accept, approve, publish, change rules or install tools; owner-only commands are not offered. Executing a team job needs the preview's plan number and runs in the background. `zeyin mcp config --host claude|codex|opencode|json` prints how to register it.
+
 ## 0.23.0 — 2026-12-23
 
 The scheduler comes back after a reboot.
