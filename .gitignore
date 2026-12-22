@@ -70,3 +70,7 @@ mini-swe-agent/
 result
 website/static/api/skills-index.json
 models-dev-upstream/
+
+# ZEYIN: the definitions ship with the package
+!omega/framework/omega_agent_tools/data/
+!omega/framework/omega_agent_tools/data/**

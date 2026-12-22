@@ -71,35 +71,38 @@ def smoke(expect_arch=None, expect_python=None):
             result = subprocess.run([str(command), *(str(x) for x in args)],
                 cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8",
                 timeout=60, check=False)
-            require(result.returncode == 0, f"{command.name} {args[0]} failed: {result.stderr[:1000]}")
+            require(result.returncode == 0, f"{command.name} {' '.join(str(x) for x in args[:2])} failed: {result.stderr[:1000]}")
             return result.stdout
 
         def data(command, *args):
             return json.loads(run(command, *args))
 
         require(run(zeyin, "--version").strip() == f"ZEYIN Agent {__version__}", "Version mismatch")
-        run(zeyin, "harness", "init", "--out", "task.json")
-        run(zeyin, "z7", "pack", "task.json", "--bytes", "--budget", "6000", "--out", "packet.txt")
+        everything = run(zeyin, "help", "all")
+        require(all(word in everything for word in ("team", "stop", "verify", "push-check", "legacy")), "New CLI help is incomplete")
+        # 0.17 までの命令は zeyin legacy の下にある
+        run(zeyin, "legacy", "harness", "init", "--out", "task.json")
+        run(zeyin, "legacy", "z7", "pack", "task.json", "--bytes", "--budget", "6000", "--out", "packet.txt")
         require("澪" in (cwd / "packet.txt").read_text(encoding="utf-8"), "Harness assets missing")
-        require(data(zeyin, "/search", "offline preview")["executed"] is False,
+        require(data(zeyin, "legacy", "/search", "offline preview")["executed"] is False,
                 "Search preview must remain offline")
         fixture=FRAMEWORK / "evals" / "passages.json"
-        require(data(zeyin,"recall","index",fixture,"--project","test","--db","demo.db")["indexed"]==8,"Recall index failed")
-        hits=data(zeyin,"recall","search","封筒","--through","3","--project","test","--db","demo.db")["hits"]
+        require(data(zeyin, "legacy", "recall","index",fixture,"--project","test","--db","demo.db")["indexed"]==8,"Recall index failed")
+        hits=data(zeyin, "legacy", "recall","search","封筒","--through","3","--project","test","--db","demo.db")["hits"]
         require([r["ref"] for r in hits]==["C1"],"Recall cutoff or scope failed")
-        dashboard = data(zeyin, "dashboard", "--json")
+        dashboard = data(zeyin, "legacy", "dashboard", "--json")
         require(dashboard["version"] == __version__ and len(dashboard["agents"]) == 6,
                 "Dashboard metadata or adapter coverage mismatch")
         for width, height in ((24, 9), (80, 24), (120, 32)):
-            image = run(zeyin, "tui", "--snapshot", "--width", width, "--height", height)
+            image = run(zeyin, "legacy", "tui", "--snapshot", "--width", width, "--height", height)
             require("\x1b" not in image and len(image.splitlines()) <= height, "Bad TUI snapshot")
-        inventory = data(zeyin, "compat", "commands", "--summary")
+        inventory = data(zeyin, "legacy", "compat", "commands", "--summary")
         require(inventory["count"] >= 380 and sum(inventory["statuses"].values()) == inventory["count"],
                 "Compatibility inventory mismatch")
-        require(data(zeyin, "/antigravity:swarm")["executed"] is False, "Native preview executed")
-        require(data(zeyin, "/ultrarebiw", "CI synthetic review")["executed"] is False,
+        require(data(zeyin, "legacy", "/antigravity:swarm")["executed"] is False, "Native preview executed")
+        require(data(zeyin, "legacy", "/ultrarebiw", "CI synthetic review")["executed"] is False,
                 "Review preview executed")
-        require(data(zeyin, "skills", "inventory", "--summary")["count"] > 0, "Missing skill catalog")
+        require(data(zeyin, "legacy", "skills", "inventory", "--summary")["count"] > 0, "Missing skill catalog")
 
         originals = installed.parent / "official"
         records = list(originals.glob("*/*/zeyin-provenance.json"))

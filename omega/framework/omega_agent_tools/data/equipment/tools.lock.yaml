@@ -1,0 +1,18 @@
+# 外部ツールの錠（ツール計画の正本）。実体は同梱せず、導入手順がここの版とハッシュを照合する。
+# sha256 は、照合済みと資料にあるのは Pueue だけで、その値自体は資料に無い。M2 で全件を埋め、空欄のままのツールは導入手順が拒否する。
+# use: core = 欠けると動かない / pack = そのパックを使うときだけ / optional = 無くても合格条件に影響しない / retire = 標準経路から外す
+tools:
+  - {name: Pueue,                 version: 4.0.5,   use: core,     pack: 共通,          role: 予約と並列数の制御,                   state: 実働（手動起動・自動復旧なし）}
+  - {name: Restic,                version: 0.20.0,  use: core,     pack: 共通,          role: 退避と復元,                         state: init→backup→restore→diff の往復を検証済み}
+  - {name: promptfoo,             version: 0.120.0, use: core,     pack: 共通,          role: 6軸19ケースの評価,                   state: 実 LLM 実行は3件中1件成功・審査役は未設定}
+  - {name: ast-grep,              version: 0.51.4,  use: core,     pack: コーディング,    role: 構造の検査（通り道の外の起動・既定値の散在）, state: 版を実測済み}
+  - {name: textlint,              version: 16.1.4,  use: pack,     pack: 執筆・RP,       role: 表記と文の機械検査の土台,               state: 実働}
+  - {name: textlint-rule-prh,     version: 6.1.1,   use: pack,     pack: 執筆・RP,       role: 固定語辞書（118ルール）,               state: 実働}
+  - {name: RustXNG,               version: null,    use: pack,     pack: 調査,          role: 検索の口,                          state: 連携文書あり・版は資料に無い}
+  - {name: Crawl4AI,              version: 0.9.6,   use: optional, pack: 調査,          role: ページの取り込み,                     state: import と file:// だけ確認・venv が 853MB}
+  - {name: DuckDB,                version: 2.0.1,   use: optional, pack: 共通,          role: 実行記録の集計,                      state: 版を実測済み}
+  - {name: Hyperfine,             version: 2.0.0,   use: optional, pack: コーディング,    role: 速度の比較,                         state: 版を実測済み}
+  - {name: Mem0,                  version: 2.2.1,   use: retire,   pack: なし,          role: ベクトル記憶,                        state: 読み書きは動作・ベクトルのみ}
+  - {name: Ruri（量化 ONNX）,       version: null,    use: retire,   pack: なし,          role: 埋め込みモデル（約36MB・256次元）,       state: 実働}
+  - {name: QMD,                   version: null,    use: retire,   pack: なし,          role: ローカル検索,                        state: 検索は動作・status が一度ハング}
+sha256_unconfirmed: all

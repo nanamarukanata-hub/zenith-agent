@@ -1,0 +1,39 @@
+# 休止。実行ファイルが無い。本人の指示があるまで使わない。
+schema: zeyin/seat@1
+id: hermes
+kind: cli
+host:
+  binary: null
+  version: null
+state: アダプタはあるが、現行の5席には入っていない
+max_level: L0
+pilot:
+  model: null
+  family: null
+launch:
+  argv: null
+  flags: null
+  packet_via: null
+readonly: none
+persona:
+  target: null
+  format: null
+account_pool: null
+auth:
+  expires: null
+failure_rules: []
+notes:
+- 上流ランタイムは手元のツリーに無い。乗せるなら別に導入する
+unconfirmed:
+- host.binary
+- host.version
+- pilot.model
+- pilot.family
+- launch.argv
+- launch.flags
+- launch.packet_via
+- persona.target
+- persona.format
+- account_pool
+- auth.expires
+capabilities: []

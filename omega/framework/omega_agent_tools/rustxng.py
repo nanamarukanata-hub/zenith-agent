@@ -74,7 +74,7 @@ def request(q, mode, language, extract, engines):
     )
     opener = urllib.request.build_opener(_NoRedirect(), urllib.request.ProxyHandler({}))
     try:
-        with opener.open(req, timeout=25) as r:
+        with opener.open(req, timeout=60) as r:
             data = r.read(4194305)
         if len(data) > 4194304:
             raise ValueError()

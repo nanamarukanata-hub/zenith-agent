@@ -1,0 +1,61 @@
+# 権限方針（正本）。拒否が勝ち、次に「聞く」、最後に許可。書いていないことは拒否。
+# 判定の手順は core の govern/policy.py、確かめた判定表は core/tests/test_suit_policy.py にある。
+# needs は、適合試験で確かめた能力。段位（L0〜L3）は表示だけに使う。
+schema: zeyin/policy@1
+default: deny
+
+# 常設の承認を認めない動作。毎回、その依頼のためだけの承認が要る。
+never_standing: [repo.push, release.promote, visibility.change, governance.edit]
+
+# プロファイル＝動作の上限。既存の同意フラグ（--execute 等）は、この組み合わせの部品として残す。
+profiles:
+  preview:  [run.preview]
+  read:     [run.preview, run.execute, workspace.read, brain.read, brain.propose, provider.share, provider.spend]
+  edit:     [run.preview, run.execute, workspace.read, workspace.write, command.exec, brain.read, brain.propose, provider.share, provider.spend]
+  research: [run.preview, run.execute, workspace.read, network.fetch, brain.read, brain.propose, provider.share, provider.spend]
+  rp:       [run.preview, run.execute, brain.read, brain.propose, provider.share, provider.spend]
+  release:  [run.preview, dist.build, dist.deliver, repo.push, release.promote]
+  machine:  [run.preview, machine.install, machine.service]
+
+# visibility_ready の決め方（push 先ごとに、エンジンが毎回計算する）
+#   push 先が公開   … 積む物が属する資産が、すべて visibility: public のとき true
+#   push 先が非公開 … オーナーが公開範囲を決めた記録があれば true
+#   確かめられない  … false
+rules:
+  - {id: R-001, effect: allow, action: [run.stop], when: {}, why: 止めるのは誰でもできる}
+
+  # --- 拒否 ---
+  - {id: R-043, effect: deny, action: [run.execute, workspace.read, workspace.write, command.exec, network.fetch, provider.share, provider.spend, brain.read, brain.propose, brain.accept, dist.build, dist.deliver, repo.push, release.promote, visibility.change, governance.edit, protected.touch, secret.read, stop.release, machine.install, machine.service], when: {principal: unknown}, why: 出どころの分からない依頼は、予行と停止だけ}
+  - {id: R-010, effect: deny, action: [protected.touch], when: {}, why: 守る対象（ZEYIN_HOME/protected.yaml）には触らない}
+  - {id: R-011, effect: deny, action: [secret.read], when: {}, why: 秘密は搭乗者にもログにも渡さない}
+  - {id: R-012, effect: deny, action: [brain.read, brain.propose], when: {domain: coding, resource_domain: writing}, why: 執筆の記憶をコーディングへ混ぜない}
+  - {id: R-013, effect: deny, action: [brain.read, brain.propose], when: {domain: writing, resource_domain: coding}, why: コーディングの記憶を執筆へ混ぜない}
+  - {id: R-014, effect: deny, action: [workspace.write], when: {path_zone: [governed, outside]}, why: 合否を決めるファイルと作業ツリーの外は書かせない}
+  - {id: R-015, effect: deny, action: [governance.edit, repo.push, release.promote, visibility.change, brain.accept, stop.release], when: {principal: [pilot, bridge, scheduler]}, why: 昇格・公開・規則変更はオーナーの手だけで動かす}
+  - {id: R-016, effect: deny, action: [run.execute], when: {card: none}, why: 搭乗証の無い席は動かさない}
+  - {id: R-017, effect: deny, action: [run.execute], when: {target_kind: registered, protected_ready: false}, why: 保護対象の実体が未記入の間は、使い捨てリポジトリ以外で実行しない}
+  - {id: R-018, effect: deny, action: [repo.push], when: {visibility_ready: false}, why: 公開してはいけない物が出ていくのを止める（visibility_ready の決め方は下）}
+  - {id: R-019, effect: deny, action: [provider.share], when: {data_class: secret}, why: 秘密を含む内容は外へ送らない}
+  - {id: R-042, effect: deny, action: [provider.share], when: {data_class: writing, domain: [coding, research]}, why: 執筆の資料は、執筆の run でだけ送る}
+
+  # --- 聞く ---
+  - {id: R-020, effect: ask, action: [provider.share], when: {}, why: 席×領域ごとに初回だけ承認する（常設にできる）}
+  - {id: R-021, effect: ask, action: [provider.spend], when: {billable: true}, why: 追加費用が出る呼び出し}
+  - {id: R-022, effect: ask, action: [dist.deliver], when: {}, why: 配布先を書き換える}
+  - {id: R-023, effect: ask, action: [repo.push, release.promote, visibility.change, governance.edit, stop.release], when: {}, why: オーナーの明示承認が要る}
+
+  # --- 許可 ---
+  - {id: R-030, effect: allow, action: [run.preview], when: {}, why: 予行は何も変えない}
+  - {id: R-031, effect: allow, action: [run.execute], when: {card: valid, needs: [propose]}, why: 適合試験に通った席}
+  - {id: R-032, effect: allow, action: [workspace.read], when: {needs: [read], path_zone: [worktree, governed]}, why: 作業ツリーの中を読む}
+  - {id: R-033, effect: allow, action: [workspace.write], when: {needs: [patch], role: [implementer, writer], path_zone: worktree}, why: 書き手だけが書く}
+  - {id: R-034, effect: allow, action: [command.exec], when: {needs: [patch], role: [implementer], command_listed: true}, why: 一覧に載せたコマンドだけ}
+  - {id: R-035, effect: allow, action: [network.fetch], when: {role: [sources, counterexamples, fact-check]}, why: 調査の役割だけが外を読む}
+  - {id: R-036, effect: allow, action: [brain.read, brain.propose], when: {domain: coding, resource_domain: coding}, why: 同じ領域}
+  - {id: R-037, effect: allow, action: [brain.read, brain.propose], when: {domain: writing, resource_domain: writing}, why: 同じ領域}
+  - {id: R-038, effect: allow, action: [provider.spend], when: {billable: false}, why: 定額の枠の中}
+  - {id: R-039, effect: allow, action: [dist.build], when: {}, why: 生成は手元だけで終わる}
+  - {id: R-040, effect: allow, action: [brain.accept], when: {principal: owner}, why: 記憶に入れるかはオーナーが決める}
+  - {id: R-041, effect: allow, action: [run.execute], when: {card: provisional, needs: [propose], target_kind: disposable}, why: 適合試験がそろう M5 までの仮の搭乗証。使い捨てリポジトリに限る}
+  - {id: R-044, effect: allow, action: [machine.install], when: {principal: [owner, pilot]}, why: 作業環境の目録どおりの道具を、ハッシュを照合して入れる・戻す・写し取る。台帳に残す。Bridge と予約からは動かさない}
+  - {id: R-045, effect: allow, action: [machine.service], when: {principal: [owner, pilot, scheduler]}, why: 予約の常駐（pueued）を起こすだけ。起動時の単位が scheduler として呼ぶ。道具は入れない}

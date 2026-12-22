@@ -1,0 +1,135 @@
+# 入れ方
+
+Linux（x86_64）、Python 3.10 以上、Git 2.30 以上。停止を最後まで確かめるには、cgroup v2 に書ける権限が要る（無くても動くが、停止は「未確認」と出る）。
+
+`sh install.sh` が次の1〜3をまとめて行う（版は固定。`ZEYIN_VERSION` で替える。PATH・シェルの設定・sudo には触れない）。
+
+1. リリースのページから、配布物（`.whl`）と `SHA256SUMS` を同じフォルダに取る。
+2. `sha256sum -c SHA256SUMS` が OK になることを確かめる。違っていたら、入れない。
+3. 専用の仮想環境（既定は `~/.local/share/zeyin/venv`）を作り、確かめたファイルを入れる。
+4. 起動子を `~/.local/bin` に置き、`zeyin selfcheck` が通ることを見る。
+
+## 作業環境ごと作る
+
+```sh
+zeyin env plan                                   # 差を見る。何も変えない
+zeyin env apply --execute --expect-plan <番号>    # 足りない物だけを、ハッシュを確かめて入れる
+zeyin env verify
+```
+
+道具は `~/.zeyin-agent/tools/<名前>/<版>/` に入り、`~/.local/bin` の起動子だけが替わる。`zeyin env rollback <記録> --execute` で、替える前に戻る。
+自分の機械だけの道具は `~/.zeyin-agent/environment.yaml` に足す。
+
+### いまの機械を写し取る
+
+```sh
+zeyin env capture                    # 目録に無い道具を、入れ方・版・ハッシュ付きの行にして見せる。何も変えない
+zeyin env capture --keep --execute   # ~/.zeyin-agent/environment.yaml に足し、配布元の無い実行ファイルを保管庫へ写す
+```
+
+入れ方は道筋から見分ける。npm の包み（pnpm の shim を含む）と uv tool は、包みの記録から版を読み、何も動かさない。
+それ以外の実行ファイルは `present`（ハッシュで固定）になり、`--keep` を付けると `local`（`~/.zeyin-agent/store` に写した物から戻す）になる。
+席の定義（`~/.zeyin-agent/seats`）が `~/.local/bin` の外の実体を使っていれば、その場所を `at` に書く。
+行き先の無い起動子は「壊れた起動子」として出し、終了コード 1 を返す。
+
+| 入れ方 | 何から入れるか | 照合 |
+|---|---|---|
+| `archive` / `binary` | GitHub の配布物 | 配布物と実行ファイルの SHA-256 |
+| `npm` | npm の版を固定 | 版（`check: meta` なら package.json から） |
+| `uv` | PyPI の版を固定し、`uv tool` で版のフォルダへ | 版（dist-info から） |
+| `local` | `~/.zeyin-agent/store/sha256/<ハッシュ>` | 実行ファイルの SHA-256 |
+| `present` | 入れない（イメージや手で用意する物） | 版か SHA-256 |
+
+### 退避から作り直す
+
+```sh
+zeyin backup                                        # ~/.zeyin-agent を Restic へ退避し、台帳を取り出して確かめる
+zeyin backup restore --to ~/zeyin-restored --execute # 新しいフォルダへ戻す。既存のフォルダには書かない
+ZEYIN_HOME=~/zeyin-restored zeyin env rebuild       # 予行。台帳→目録→計画→入れる→照合→常駐→点検 の各段で何をするかを見る
+ZEYIN_HOME=~/zeyin-restored zeyin env rebuild --execute
+```
+
+まっさらな機械では、`install.sh` で `zeyin` を入れてから、置き場と合言葉のファイルを引数で渡す（`backup.yaml` はまだ無いので）。
+
+```sh
+zeyin backup restore --to ~/.zeyin-agent.restored --repo <Restic の置き場> --password-file <合言葉のファイル> --execute
+ZEYIN_HOME=~/.zeyin-agent.restored zeyin env rebuild --execute
+```
+
+退避には `environment.yaml` と保管庫が入るので、配布元の無い実行ファイルも戻せる。戻す元の場所は退避の記録から読むので、ユーザー名の違う機械でも戻せる。
+
+`env rebuild` は最初に落ちた段で止まる。台帳の整合か監査の鎖が壊れていれば、その上には作り直さない。必須の道具が入れられない（保管庫に無い・配布元に届かない）なら、入れる前に止まる。入れる途中で落ちたら、記録の番号と戻す命令（`zeyin env rollback <番号> --execute`）を出す。終了コードは 0（作り直した・予行で問題なし）、1（段が落ちた）、70（入れる途中で落ちた）。
+
+### 常駐
+
+```sh
+zeyin env service             # 予約の常駐（pueued）の状態。死んでいれば、片付ける物を見せる
+zeyin env service --execute   # 古い番号ファイルとソケットを片付けて起こし直す。待ちの仕事が残っていれば起こさない
+```
+
+機械が再起動すると、pueued も止まる。起動のたびに起こすには、systemd の単位を1つ置く（root で動く機械なら sudo は要らない）。
+
+```sh
+zeyin env service --boot             # 予行。書く単位（zeyin-scheduler.service）の中身を見る
+zeyin env service --boot --execute   # /etc/systemd/system に書いて有効にする。前の単位は記録に残す
+zeyin env service --boot --remove --execute
+```
+
+単位は `ZEYIN_PRINCIPAL=scheduler` で `zeyin env service --execute` を呼ぶ。予約（scheduler）に許すのは常駐を起こすこと（`machine.service`、R-045）だけで、道具を入れる・戻す（`machine.install`）は許さない。別の起動時の仕組みがあるなら、そこから `zeyin env service --execute` を1行呼んでもよい。
+
+`env apply`・`env rollback`・`env capture --execute`・`env service --execute`・`env rebuild --execute`・`backup restore --execute`・`dist rollback` は、作業環境を変える操作（`machine.install`）。
+出どころの分からない依頼（端末でも `ZEYIN_PRINCIPAL` でもない）は断り（R-043）、本人と搭乗者だけが動かせる（R-044）。どれも台帳に `machine.changed` を残す。
+
+`dist deliver --execute` は配布先を書き換えるので、本人の承認が要る（R-022）。予行が出す番号に対して、本人が `zeyin approve --action dist.deliver --scope <配布先> --sha256 <番号> --proof …` で許す。承認は1回で消える。
+
+## 見張り（zeyin watch）
+
+```sh
+zeyin watch          # 台帳の鎖・結果の分からない変更・常駐・作業環境・配布先・席の期限・空きを点検して残す（何も変えない）
+zeyin watch --last   # 最後の結果とその古さ。zeyin status にも出る
+```
+
+失敗があると終了 1。結果は `state/watch.json`、履歴は `state/watch.jsonl`（最後の 500 行）。`zeyin env service --boot --execute` は、起動時の常駐の単位と一緒に、見張りを起動の10分後から1時間ごとに回す時計（`zeyin-watch.timer`）を書いて動かす。3時間より古い結果は「古い」と出る（時計が止まっている）。
+
+## ほかの AI から乗る（MCP）
+
+MCP が使える AI（Claude Code・Codex・OpenCode など）は、`zeyin mcp` を通して ZEYIN に乗れる。
+
+```sh
+zeyin mcp config --host claude     # Claude Code へ登録する命令を出す（codex・opencode・json も）
+```
+
+道具は、決まった形の zeyin 命令に写すだけ（状態・run の一覧と中身・team の予行と実行・止める・検証の計算し直し・doctor・selfcheck・env plan/verify・配布先の状態・手順書・記憶を引く・監査の鎖）。
+子の命令は必ず `bridge` として動くので、採用・承認・公開・規則の変更・道具を入れることはできない。本人だけの操作は道具に無い。team の実行には予行が返した番号が要り、実行は裏で走る（`zeyin_runs` で追い、`zeyin_stop` で止める）。
+
+## この機械だけの設定
+
+`~/.zeyin-agent`（`ZEYIN_HOME`）に置く。どれも公開しない。配布物の見本より、こちらが勝つ。
+
+| ファイル | 中身 |
+|---|---|
+| `protected.yaml` | 触らせない稼働系。`{protected: [{id, name, match: {paths: [...], patterns: [...]}}]}`。1件も無い間は、使い捨てのリポジトリ（`--disposable`）でしか実行しない。守る物が無ければ `match: {paths: []}` の1件を書く |
+| `config.yaml` | 役ごとの席。`{seats: {planner: opencode, implementer: claude, reviewer: codex, …}}`。作り手と見る役は、系統の違う席にする |
+| `seats/<席>.yaml` | 席の定義の上書き。実行ファイルの場所・版・ハッシュ・認証の期限が、配布物の見本と違う時に書く |
+| `brain.yaml` | 記憶の口。領域（coding・writing）ごとに置き場を分ける |
+| `legacy.yaml` | `zeyin muse`・`zeyin novel` が渡す、旧い実体の場所 |
+| `launchers.yaml` | `zeyin launchers` が切り替える起動子と、その行き先 |
+| `backup.yaml` | `zeyin backup` の置き場（Restic）と合言葉のファイル |
+| `catalog.yaml`・`targets.yaml` | 資産の目録と配布先 |
+| `private-words.txt` | `zeyin push-check` が止める語（名前・非公開の案件名など）。1行に1つ |
+
+## 席に乗せる
+
+席（AI の CLI）には、それぞれの公式の手順でログインする。ZEYIN は認証の値を読まない・保存しない。
+
+```sh
+zeyin seat probe codex                # 版と旗だけを見る。席は呼ばない
+zeyin seat probe codex --execute      # 使い捨てのフォルダで1回だけ試し、搭乗証を出す
+zeyin seat probe claude --execute --write
+```
+
+版・実行ファイル・モデル・人格のどれかが変わると、搭乗証は無効になる。取り直すまで、その席は使われない。
+
+## 外す
+
+`~/.local/bin/zeyin` と、作った仮想環境を消す。記録は `~/.zeyin-agent` にだけある。

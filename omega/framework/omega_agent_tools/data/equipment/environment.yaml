@@ -1,0 +1,36 @@
+# 作業環境の目録。zeyin env がこれを読み、いまの機械との差を出し、足りない物だけを入れる。
+# 版とハッシュは必須。download.sha256 は配布物、bin.sha256 は入れたあとの実行ファイル。どちらかが違えば止まる。
+# この機械だけの追加は ZEYIN_HOME/environment.yaml に書く（同じ id は上書き）。
+schema: zeyin/env@1
+platform: linux-x86_64
+tools:
+  - {id: uv, role: Python の道具を入れる, version: 0.14.0, method: archive, required: true,
+     download: {url: "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz", sha256: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9},
+     bin: [{name: uv, member: uv-x86_64-unknown-linux-gnu/uv, sha256: e930174cfb1365088be3adfe0c11fc34bf7416696210a38d696fc028c9b0d001}], check: [--version]}
+  - {id: pueue, role: 予約と並列数の制御, version: 4.0.5, method: binary, required: true,
+     download: {url: "https://github.com/Nukesor/pueue/releases/download/v4.0.5/pueue-x86_64-unknown-linux-musl", sha256: 5bf543b1861a5e5f449e38a5c6902cbcef473dca4d510023c22ec707b7c9307f},
+     bin: [{name: pueue, sha256: 5bf543b1861a5e5f449e38a5c6902cbcef473dca4d510023c22ec707b7c9307f}], check: [--version]}
+  - {id: pueued, role: 予約の常駐, version: 4.0.5, method: binary, required: true,
+     download: {url: "https://github.com/Nukesor/pueue/releases/download/v4.0.5/pueued-x86_64-unknown-linux-musl", sha256: de73266add8b61d622bd011a078929a2a788609b7e8511fb07e9162e6977ad7e},
+     bin: [{name: pueued, sha256: de73266add8b61d622bd011a078929a2a788609b7e8511fb07e9162e6977ad7e}], check: [--version]}
+  - {id: restic, role: 退避と復元, version: 0.20.0, method: archive, required: true,
+     download: {url: "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_amd64.bz2", sha256: 0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7},
+     bin: [{name: restic, sha256: c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72}], check: [version]}
+  - {id: ast-grep, role: 構造の検査, version: 0.51.4, method: archive, required: false,
+     download: {url: "https://github.com/ast-grep/ast-grep/releases/download/0.51.4/app-x86_64-unknown-linux-gnu.zip", sha256: d45e3e09868fe7feda84a8d3ea507529c651b5a251e4a39b628a4030180b02e1},
+     bin: [{name: ast-grep, member: ast-grep, sha256: 5ceda19837666c23f196d802402e17d13ce5b1bc9af3a9fb0d6e5cb8f96568b4}], check: [--version]}
+  - {id: duckdb, role: 記録の集計, version: 2.0.1, method: archive, required: false,
+     download: {url: "https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-amd64.tar.gz", sha256: b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca},
+     bin: [{name: duckdb, member: duckdb, sha256: 47d96c334a04beb3b6b9d6571eb49b97af9f6ab2d4f96d4d8eb9a3f406962117}], check: [--version]}
+  - {id: hyperfine, role: 速度の比較, version: 2.0.0, method: archive, required: false,
+     download: {url: "https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine-v2.0.0-x86_64-unknown-linux-gnu.tar.gz", sha256: ae2beda2ac99c098427e4f755244552daf20e514422889cca6d44421e2d93c87},
+     bin: [{name: hyperfine, member: hyperfine-v2.0.0-x86_64-unknown-linux-gnu/hyperfine, sha256: 2f71a901d3f324c0f15b0fa726849f66db2a4931741bd6a5fcb3219fdf9f56dd}], check: [--version]}
+  - {id: codex, role: 席（GPT 系）, version: 0.177.1, method: npm, required: false, npm: "@openai/codex", bin: [{name: codex, path: node_modules/.bin/codex}], check: [--version], login: codex login}
+  - {id: claude, role: 席（Claude 系）, version: 2.1.353, method: npm, required: false, npm: "@anthropic-ai/claude-code", scripts: true, bin: [{name: claude, path: node_modules/.bin/claude}], check: [--version], login: claude auth login}
+  - {id: opencode, role: 席（複数の提供元）, version: 1.19.6, method: npm, required: false, npm: opencode-ai, scripts: true, bin: [{name: opencode, path: node_modules/.bin/opencode}], check: [--version], login: opencode auth login}
+  - {id: gemini, role: 席（Gemini 系）, version: 0.74.1, method: npm, required: false, npm: "@google/gemini-cli", bin: [{name: gemini, path: node_modules/.bin/gemini}], check: [--version], login: gemini}
+system:
+  - {id: python, command: [python3, --version], at_least: "3.10"}
+  - {id: git, command: [git, --version], at_least: "2.30"}
+  - {id: node, command: [node, --version], at_least: "20", for: [codex, claude, opencode, gemini]}
+  - {id: npm, command: [npm, --version], at_least: "9", for: [codex, claude, opencode, gemini]}

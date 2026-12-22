@@ -1,0 +1,8 @@
+# 配布先（見本）。この機械の配布先は ZEYIN_HOME/targets.yaml に書く（公開しない）。
+# verify: direct = 実物を読んでハッシュ照合できる / receipt = 読み戻せないので、埋め込んだ束の番号を答えさせて受領証にする / none = 照合しない
+# delivery = 切替後の届け方。空欄は、自動にできるかどうかがまだ決まっていないもの。
+# source = 正本のスキルのフォルダ、deployed = 置いた先、vessel = 器（plain・claude・chatgpt）。verify: direct の先は zeyin dist check で、
+#   delivery: auto の先は zeyin dist deliver で使う。どちらも、この機械の targets.yaml にだけ書く。
+targets:
+  - {id: local-skills, name: 手元の席のスキル置き場,   measured: 見本のため無し, transform: なし,                       delivery: auto,   verify: direct,  depends_on: なし, unconfirmed: []}
+  - {id: web-upload,   name: ウェブの席へ手で上げる束, measured: 見本のため無し, transform: 名前が衝突するものを改名, delivery: manual, verify: receipt, depends_on: なし, unconfirmed: []}

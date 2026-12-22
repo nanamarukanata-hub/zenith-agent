@@ -1,0 +1,195 @@
+# ZEYIN 契約コード表（正本）
+# 設計書 §6.4 の表はこのファイルの写し。食い違ったらこのファイルが正しい。
+contract_version: 1
+
+exit_codes:
+  - {code: 0,  name: PASS,            meaning: 合格,                                         auto_retry: false}
+  - {code: 1,  name: REJECTED,        meaning: 却下（ゲートが不合格と判定した）,                  auto_retry: false}
+  - {code: 2,  name: UNVERIFIABLE,    meaning: 検証不能（不合格として扱う）,                     auto_retry: false}
+  - {code: 10, name: POLICY_DENIED,   meaning: 方針による拒否,                                auto_retry: false}
+  - {code: 11, name: NEEDS_APPROVAL,  meaning: 承認待ち,                                     auto_retry: false}
+  - {code: 12, name: WAITING,         meaning: 資源・枠の空き待ち（試行回数に数えない）,            auto_retry: false}
+  - {code: 13, name: STOPPED,         meaning: 停止（停止要求・予算切れ・暴走検出）,               auto_retry: false}
+  - {code: 20, name: SEAT_TEMPORARY,  meaning: 席の一時障害,                                 auto_retry: true}
+  - {code: 21, name: SEAT_PERMANENT,  meaning: 席の恒久障害（人か設定の手当てが要る）,             auto_retry: false}
+  - {code: 30, name: CONTRACT_BROKEN, meaning: 契約違反（出力の形・変更範囲）,                   auto_retry: false}
+  - {code: 64, name: USAGE,           meaning: コマンドの使い方の誤り,                          auto_retry: false}
+  - {code: 70, name: INTERNAL,        meaning: スーツ側の障害（人が見る）,                     auto_retry: false}
+
+failure_classes:
+  - name: FLAG_INVALID
+    meaning: 実在しない旗・引数で呼んだ
+    exit: 21
+    next_action: 席定義を、実物の版のヘルプに合わせて直す
+    seen: opencode 呼び出しの --standalone
+  - name: SPAWN_FAILED
+    meaning: 起動できない（実行ファイルが無い・権限が無い）
+    exit: 21
+    next_action: 実行ファイルの場所と権限を確認する
+    seen: null
+  - name: AUTH_EXPIRED
+    meaning: 未ログイン・認証切れ
+    exit: 21
+    next_action: オーナーがログインし直す
+    seen: openclaw の OAuth は 12/29 まで
+  - name: QUOTA_EXHAUSTED
+    meaning: 利用枠を使い切った
+    exit: 12
+    next_action: 回復時刻まで待つか、別の席へ回す
+    seen: agy の枠回復待ち
+  - name: PROVIDER_ERROR
+    meaning: 提供側の 5xx・接続断・応答なし
+    exit: 20
+    next_action: 間隔を空けて自動で再試行する
+    seen: 評価の実行で 503 / timeout が2件
+  - name: TIMEOUT
+    meaning: 段の時間予算を使い切った
+    exit: 13
+    next_action: 依頼を割るか、時間予算を見直す
+    seen: null
+  - name: TRUNCATED
+    meaning: 出力が上限で切れた
+    exit: 30
+    next_action: 依頼を割る
+    seen: team.py の call() が truncated として失敗扱いにしている
+  - name: CONTRACT_VIOLATION
+    meaning: 出力の形が契約に合わない
+    exit: 30
+    next_action: 指摘を付けて作り手へ差し戻す
+    seen: null
+  - name: SCOPE_VIOLATION
+    meaning: 許可していない場所を変更した
+    exit: 30
+    next_action: 作業ツリーごと退避し、依頼の範囲を見直す
+    seen: null
+  - name: GIT_FAILED
+    meaning: git の操作に失敗した
+    exit: 70
+    next_action: 理由欄の stderr を見て、リポジトリの状態を直す
+    seen: git() が stderr を読まずに捨てている
+  - name: CARD_INVALID
+    meaning: 搭乗証が無い・失効している
+    exit: 10
+    next_action: 適合試験を受け直す
+    seen: null
+  - name: POLICY_DENIED
+    meaning: 権限方針が拒否した
+    exit: 10
+    next_action: 拒否した規則の番号を見て、依頼か役割を直す
+    seen: null
+  - name: RESOURCE_WAIT
+    meaning: 資源判定が wait を返した
+    exit: 12
+    next_action: 空くまで待つ（自動で再投入する）
+    seen: 実機で heavy が wait
+  - name: BUDGET_EXCEEDED
+    meaning: 費用・トークンの上限に達した
+    exit: 13
+    next_action: 上限を上げるか、依頼を小さくする
+    seen: null
+  - name: RUNAWAY
+    meaning: 同じ失敗を繰り返している
+    exit: 13
+    next_action: 人が原因を見てから再開する
+    seen: null
+  - name: STOPPED
+    meaning: 停止要求を受けた
+    exit: 13
+    next_action: 続ける場合は resume する
+    seen: null
+  - name: INTERNAL
+    meaning: スーツ自身の欠陥
+    exit: 70
+    next_action: 欠陥として起票する
+    seen: null
+  - name: RESOURCE_DENIED
+    meaning: 資源判定が deny を返した
+    exit: 10
+    next_action: 空きを作ってから、もう一度頼む（自動では再投入しない）
+    seen: null
+  - name: REQUEST_REJECTED
+    meaning: 提供側が、依頼そのものを断った（400・404・422）
+    exit: 21
+    next_action: モデル名・サービス階層・引数を席定義で直す
+    seen: planner の3回目。使えないサービス階層で 400
+  - name: EGRESS_BLOCKED
+    meaning: 通信の出口（プロキシ）が断った
+    exit: 21
+    next_action: 席を替えても直らない。出口の許可を調べる
+    seen: プロキシが 403 を返した記録
+  - name: WORKDIR_MISMATCH
+    meaning: 渡した場所と別の場所で動いた
+    exit: 30
+    next_action: 候補を採らない。席の作業場所の旗と PWD を見直す
+    seen: opencode が PWD を優先し、元のリポジトリで動いた
+  - name: EFFECT_UNKNOWN
+    meaning: 外部への反映の結果が分からない
+    exit: 70
+    next_action: 送り直さず、effect reconcile で宛先を確かめる
+    seen: null
+  - name: STOP_UNCONFIRMED
+    meaning: 止めたが、残りが 0 と確かめられない
+    exit: 70
+    next_action: 残った処理を人が確かめる
+    seen: null
+  - name: UNKNOWN
+    meaning: どの分類にも当たらない
+    exit: 70
+    next_action: 生の末尾を見て、分類規則を1件足す
+    seen: null
+
+# 起動した子プロセスの出力から分類を決める一般的な文言。
+# 席ごとの実際の文言は資料に無い（未確認 U-05）。席定義の failure_rules が先、ここが後。
+default_failure_rules:
+  - {class: EGRESS_BLOCKED,   pattern: 'ERR_PROXY_TUNNEL|proxy refused|\b403 from proxy|tunnel failed.{0,40}\b403\b'}
+  - {class: FLAG_INVALID,     pattern: '(unknown|unrecognized|unexpected|invalid)\s+(option|argument|flag|command)|no such option'}
+  - {class: AUTH_EXPIRED,     pattern: '(http\S*|status\s*code|status|error|code)\W{1,4}401\b|unauthori[sz]ed|not logged in|login required|token (has )?expired'}
+  - {class: QUOTA_EXHAUSTED,  pattern: '(http\S*|status\s*code|status|error|code)\W{1,4}429\b|too many requests|rate limit|quota (exceeded|exhausted)|usage limit'}
+  - {class: PROVIDER_ERROR,   pattern: '(http\S*|status\s*code|status|error|code)\W{1,4}50[0-9]\b|internal server error|bad gateway|service unavailable|connection (reset|refused|aborted)|timed? ?out'}
+  - {class: REQUEST_REJECTED, pattern: '(http\S*|status\s*code|status|error|code)\W{1,4}4(00|04|22)\b|bad request|unprocessable (entity|content)|unsupported (service_tier|model|parameter)'}
+
+run_states: [planned, waiting, running, judging, passed, rejected, failed, stopped]
+candidate_states: [created, fixed, passed, needs_work, unverifiable, adopted, rejected, withdrawn]
+effect_states: [not_requested, awaiting, intent, running, applied, not_applied, unknown, rolled_back]
+
+event_types:
+  - run.created
+  - run.state
+  - run.rolled_back
+  - stage.requested
+  - stage.authorized
+  - stage.denied
+  - stage.launched
+  - stage.result
+  - gate.verdict
+  - approval.requested
+  - approval.granted
+  - approval.used
+  - owner.accepted
+  - owner.rejected
+  - stop.requested
+  - stop.released
+  - memory.proposed
+  - memory.decided
+  - dist.built
+  - dist.delivered
+  - dist.verified
+  - governance.changed
+  - machine.changed
+  - card.issued
+  - card.revoked
+  - checkpoint.signed
+  - candidate.state
+  - effect.state
+
+severities:
+  - {id: fatal,        label: 致命的, effect: 却下}
+  - {id: must_fix,     label: 要修正, effect: 却下}
+  - {id: optional,     label: 任意,   effect: 記録だけ（最大5件）}
+  - {id: pre_existing, label: 既存,   effect: 記録だけ（今回の変更が原因ではない）}
+
+seat_levels:
+  - {id: L0, name: 外付け, can: パケットを受け取り、成果物を返すだけ}
+  - {id: L1, name: 読む,   can: 作業場を読んで所見を返す}
+  - {id: L2, name: 書く,   can: 作業ツリーの許可範囲を編集する}
+  - {id: L3, name: 指揮,   can: 段取りと席の割り振りを提案する（実行はエンジンが方針と照合してから）}
