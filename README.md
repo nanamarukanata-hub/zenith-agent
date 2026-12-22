@@ -58,7 +58,7 @@ kept under `zeyin legacy`. ZEYIN Novel is under `zeyin novel`
 
 ## Status
 
-0.20.0 is not 1.0. The second-day acceptance run and a third model family are
+0.20 is not 1.0. The second-day acceptance run and a third model family are
 still open. The new engine and its tests run on Linux only.
 
 ## Documentation

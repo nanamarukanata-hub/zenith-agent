@@ -1,5 +1,12 @@
 # ZEYIN Agent changelog
 
+## 0.20.1 — 2026-12-22
+
+- Fix: `zeyin stop` said "confirmed" when a stage had run outside cgroup, because it found no group and counted nothing left. A stage that cannot get its own cgroup now leaves a mark in its run folder; `zeyin stop` stops those processes by their stage marker and reports "unconfirmed". It still uses only files and `/proc`, so it works with a broken ledger.
+- `STOP_UNCONFIRMED` says why the stage had no cgroup (for example, permission denied under a service's cgroup).
+- `zeyin selfcheck` checks cgroup by creating and removing a child group, the same way stages do.
+- Tests that need cgroup skip with a reason on machines that cannot make one, such as the hosted Ubuntu CI runners.
+
 ## 0.20.0 — 2026-12-22
 
 One engine, one ledger, one entry point. Every job now runs through the same ten steps, whichever AI is in the seat.
