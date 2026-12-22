@@ -91,6 +91,16 @@ zeyin watch --last   # 最後の結果とその古さ。zeyin status にも出�
 
 失敗があると終了 1。結果は `state/watch.json`、履歴は `state/watch.jsonl`（最後の 500 行）。`zeyin env service --boot --execute` は、起動時の常駐の単位と一緒に、見張りを起動の10分後から1時間ごとに回す時計（`zeyin-watch.timer`）を書いて動かす。3時間より古い結果は「古い」と出る（時計が止まっている）。
 
+### 再起動で /etc を忘れる機械
+
+根が overlay で、書いた層がメモリ上（`/run` など）にある機械では、`/etc/systemd/system` に書いた単位が再起動で消える。`zeyin env service --boot` はそれを見分けて［注意］を出し、起動時に必ず動く仕組みから呼ぶ1行を示す：
+
+```sh
+HOME=/home/you ZEYIN_HOME=/home/you/.zeyin-agent ZEYIN_PRINCIPAL=scheduler /path/to/venv/bin/zeyin env service --execute --plain
+```
+
+この命令は pueued を起こし、消えた単位を `state/env/boot.json` の記録どおりに書き戻す（`machine.service`、R-045）。戻すのは、記録の中身から計り直した番号が台帳に残る最後の書き込みと合うときだけ。記録を書き換えた単位は戻さず、失敗として出す。単位が消えたことは `zeyin watch` でも失敗として出る。
+
 ## ほかの AI から乗る（MCP）
 
 MCP が使える AI（Claude Code・Codex・OpenCode など）は、`zeyin mcp` を通して ZEYIN に乗れる。

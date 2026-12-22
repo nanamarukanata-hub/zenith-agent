@@ -8,7 +8,7 @@
 #   ZEYIN_VENV=/opt/zeyin sh install.sh    another place for the virtual environment
 set -eu
 
-VERSION="${ZEYIN_VERSION:-0.25.0}"
+VERSION="${ZEYIN_VERSION:-0.25.1}"
 REPO="nanamarukanata-hub/zeyin-agent"
 VENV="${ZEYIN_VENV:-$HOME/.local/share/zeyin/venv}"
 BASE="https://github.com/$REPO/releases/download/zeyin-agent-v$VERSION"

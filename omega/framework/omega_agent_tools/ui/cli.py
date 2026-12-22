@@ -607,6 +607,15 @@ def dist_gate(target: str, digest: str) -> dict:
     return {"principal": who, "authority": {"decision": d["decision"], "rule": d["rule"], "approval": d["approval"]}}
 
 
+def last_boot_digest(ledger) -> str | None:
+    """台帳に残る、起動時の単位の最後の書き込み（または書き戻し）の番号。外したあとなら無い。"""
+    for event in reversed(ledger.events()):
+        thing = event.get("object") or {}
+        if event.get("type") == "machine.changed" and thing.get("kind") == "service" and thing.get("ref") == "boot-units":
+            return thing.get("sha256") if event.get("outcome") in ("written", "restored") else None
+    return None
+
+
 def machine_event(gate: dict, ref: tuple, outcome: str) -> None:
     ledger = Ledger()
     with ledger.tx():
@@ -636,6 +645,11 @@ def cmd_env(a) -> Out:
         names = "\n".join(f"  {r['unit']:<26} {dict(same='そのまま', write='書いて有効にする', remove='外す')[r['change']]}" for r in got["units"])
         text = {"nothing": "起動時の単位は、もうこの中身", "written": "書いて有効にした（見張りの時計も動かした）", "removed": "外した",
                 "preview": "予行です。実行するには --execute"}[got["did"]] + "\n" + names
+        if got.get("forgets"):
+            from ..engine.paths import home
+            got["boot_hook"] = f"HOME={Path.home()} ZEYIN_HOME={home()} ZEYIN_PRINCIPAL=scheduler {zeyin} env service --execute --plain"
+            text += (f"\n{P('wait', '[注意]')} この機械は再起動で単位を忘れる（{got['forgets']}）。起動時に必ず動く仕組みから次の1行を呼ぶと、"
+                     f"常駐を起こし、単位を記録どおりに戻す（中身が台帳の番号と合うときだけ）:\n  {got['boot_hook']}")
         return Out(got, outcome={"preview": "preview", "nothing": "ok"}.get(got["did"], got["did"]), text=(got["text"] or "") + "\n" + text)
     if a.what == "service":
         from ..supply import services
@@ -649,8 +663,26 @@ def cmd_env(a) -> Out:
             text += f"\n予行です。片付ける: {', '.join(got['would_remove']) or 'なし'}\n起こすには: zeyin env service --execute"
         elif got["did"] == "started":
             text += f"\n片付けた: {', '.join(got['removed']) or 'なし'}\n起こした: pid {got['after']['pid']}"
-        return Out(got, exit=0 if got["did"] in ("nothing", "started") else 1, outcome={"nothing": "ok", "started": "started"}.get(got["did"], "preview"), text=text,
-                   diagnostics=[] if got["did"] != "preview" else [{"class": "SPAWN_FAILED", "reason": "pueued が動いていない", "evidence": "socket", "next_action": "zeyin env service --execute"}])
+        diagnostics = [] if got["did"] != "preview" else [{"class": "SPAWN_FAILED", "reason": "pueued が動いていない", "evidence": "socket", "next_action": "zeyin env service --execute"}]
+        # 再起動で /etc を忘れる機械では、起動時の単位も消える。記録どおりの中身で、台帳の番号と合うときだけ書き戻す
+        saved = services.saved()
+        lost = services.drift(saved) if saved else []
+        got["boot"] = {"lost": lost, "restored": [], "refused": None}
+        if lost and a.execute:
+            actual = services.content_digest(saved)  # 記録の自己申告（sha256 欄）は信じない
+            if last_boot_digest(Ledger()) == actual:
+                got["boot"]["restored"] = services.restore(saved)
+                machine_event(gate, ("service", "boot-units", actual), "restored")
+                text += f"\n起動時の単位を記録どおりに戻した: {', '.join(lost)}"
+            else:
+                got["boot"]["refused"] = "記録の中身が、台帳に残る最後の書き込みと合わない"
+                text += f"\n{P('bad', '[失敗]')} 起動時の単位が消えているが、記録が台帳と合わないので戻さない: {', '.join(lost)}"
+                diagnostics.append({"class": "CONTRACT_VIOLATION", "reason": got["boot"]["refused"], "evidence": "state/env/boot.json", "next_action": "zeyin env service --boot"})
+        elif lost:
+            text += f"\n起動時の単位が消えている: {', '.join(lost)}（--execute で記録どおりに戻す）"
+        bad = got["did"] not in ("nothing", "started") or (lost and not got["boot"]["restored"])
+        return Out(got, exit=1 if bad else 0, outcome={"nothing": "ok", "started": "started"}.get(got["did"], "preview") if not got["boot"]["restored"] else "restored", text=text,
+                   diagnostics=diagnostics)
     if a.what == "rebuild":
         from ..supply import rebuild
         gate = machine_gate("機械の作り直し") if a.execute else None

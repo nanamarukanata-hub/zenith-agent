@@ -177,18 +177,116 @@ def units(zeyin: str) -> dict[str, str]:
     return {UNIT: unit_text(zeyin), **watch_units(zeyin)}
 
 
+def forgets_on_reboot(path: Path | None = None, table: str | None = None) -> str | None:
+    """単位の置き場が再起動で消える場所（メモリ上の tmpfs、書いた層がメモリ上にある overlay）なら、その理由。"""
+    target = Path(path or unit_dir()).resolve()
+    try:
+        lines = (Path("/proc/self/mountinfo").read_text(encoding="utf-8") if table is None else table).splitlines()
+    except OSError:
+        return None
+    best = None
+    for line in lines:
+        left, _, right = line.partition(" - ")
+        fields, rest = left.split(), right.split()
+        if len(fields) < 5 or len(rest) < 3:
+            continue
+        mount = Path(fields[4].replace("\\040", " "))
+        if (target == mount or mount in target.parents) and (best is None or len(str(mount)) > len(str(best[0]))):
+            best = (mount, rest[0], rest[2])
+    if best is None:
+        return None
+    mount, kind, options = best
+    if kind in ("tmpfs", "ramfs"):
+        return f"{mount} は {kind}（メモリ上）"
+    upper = next((o.split("=", 1)[1] for o in options.split(",") if o.startswith("upperdir=")), "")
+    if kind == "overlay" and upper.startswith(("/run/", "/dev/shm/", "/tmp/")):
+        return f"{mount} は overlay で、書いた物は {upper}（メモリ上）に入る"
+    return None
+
+
+def _combined(units_: dict) -> str:
+    return "\n".join(f"# {name}\n{body}" for name, body in units_.items())
+
+
+def _saved_path() -> Path:
+    from ..engine.paths import home
+    return home() / "state" / "env" / "boot.json"
+
+
+def saved() -> dict | None:
+    """最後に書いた起動時の単位（中身と番号）。戻すときは、台帳に残る番号と合うものだけを使う。"""
+    try:
+        got = json.loads(_saved_path().read_text(encoding="utf-8"))
+        return got if isinstance(got.get("units"), dict) and got.get("sha256") else None
+    except (OSError, ValueError):
+        return None
+
+
+def content_digest(got: dict) -> str:
+    """記録に書かれた番号ではなく、実際に書き戻す中身から計り直した番号。"""
+    from ..govern import audit
+    return audit.digest(_combined(got["units"]))
+
+
+def _save(units_: dict | None) -> None:
+    from ..govern import audit
+    path = _saved_path()
+    if units_ is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temp = path.with_name(".boot.json.new")
+    temp.write_text(json.dumps({"units": units_, "sha256": audit.digest(_combined(units_))}, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temp, path)
+
+
+def drift(got: dict | None = None) -> list[str]:
+    """記録した単位のうち、無くなったか中身が変わったもの。"""
+    got = saved() if got is None else got
+    if not got:
+        return []
+    return [name for name, body in got["units"].items() if not (unit_dir() / name).exists() or (unit_dir() / name).read_text(encoding="utf-8") != body]
+
+
+def _write(want: dict, now: dict) -> None:
+    for name, body in want.items():
+        if now.get(name) == body:
+            continue
+        temp = unit_dir() / f".{name}.new"
+        temp.write_text(body, encoding="utf-8")
+        temp.chmod(0o644)
+        os.replace(temp, unit_dir() / name)
+    _systemctl("daemon-reload")
+    if UNIT in want:
+        _systemctl("enable", UNIT)
+    if TIMER in want:
+        _systemctl("enable", "--now", TIMER)  # 時計は今から刻む。常駐の単位は、常駐が別に起こされるので起こさない
+
+
+def restore(got: dict) -> list[str]:
+    """記録どおりの単位を書き戻す（再起動で /etc を忘れる機械のため）。中身は記録のまま、何も足さない。"""
+    lost = drift(got)
+    if lost:
+        now = {name: (unit_dir() / name).read_text(encoding="utf-8") if (unit_dir() / name).exists() else None for name in got["units"]}
+        _write(got["units"], now)
+    return lost
+
+
 def boot(zeyin: str, execute: bool = False, remove: bool = False) -> dict:
     """起動時の単位（常駐を確かめる単位と、見張りの単位・時計）を書く（remove なら外す）。前の単位は記録に残す。"""
     from datetime import datetime
     from ..engine.paths import home
     want = {name: None if remove else text for name, text in units(zeyin).items()}
     now = {name: (unit_dir() / name).read_text(encoding="utf-8") if (unit_dir() / name).exists() else None for name in want}
-    path, text = unit_dir() / UNIT, None if remove else "\n".join(f"# {name}\n{body}" for name, body in want.items())
+    path, text = unit_dir() / UNIT, None if remove else _combined(want)
     rows = [{"unit": name, "path": str(unit_dir() / name), "change": "same" if now[name] == want[name] else "remove" if remove else "write"} for name in want]
+    forgets = None if remove else forgets_on_reboot()
     if all(r["change"] == "same" for r in rows):
-        return {"did": "nothing", "path": str(path), "text": text, "units": rows}
+        if execute and not remove and saved() is None:
+            _save(want)  # 0.25 までに書いた単位にも、戻すための記録を付ける
+        return {"did": "nothing", "path": str(path), "text": text, "units": rows, "forgets": forgets}
     if not execute:
-        return {"did": "preview", "path": str(path), "text": text, "before": now[UNIT], "would": "remove" if remove else "write", "units": rows}
+        return {"did": "preview", "path": str(path), "text": text, "before": now[UNIT], "would": "remove" if remove else "write", "units": rows, "forgets": forgets}
     old = {name: body for name, body in now.items() if body is not None and body != want[name]}
     if old:
         keep = home() / "state" / "env" / datetime.now().strftime("%Y%m%d-%H%M%S-boot")
@@ -202,15 +300,8 @@ def boot(zeyin: str, execute: bool = False, remove: bool = False) -> dict:
         for name in want:
             (unit_dir() / name).unlink(missing_ok=True)
         _systemctl("daemon-reload")
+        _save(None)
         return {"did": "removed", "path": str(path), "text": None, "units": rows}
-    for name, body in want.items():
-        if now[name] == body:
-            continue
-        temp = unit_dir() / f".{name}.new"
-        temp.write_text(body, encoding="utf-8")
-        temp.chmod(0o644)
-        os.replace(temp, unit_dir() / name)
-    _systemctl("daemon-reload")
-    _systemctl("enable", UNIT)
-    _systemctl("enable", "--now", TIMER)  # 時計は今から刻む。常駐の単位はもう動いているので起こさない
-    return {"did": "written", "path": str(path), "text": text, "units": rows}
+    _write(want, now)
+    _save(want)
+    return {"did": "written", "path": str(path), "text": text, "units": rows, "forgets": forgets}

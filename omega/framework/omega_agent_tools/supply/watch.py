@@ -59,6 +59,19 @@ def _checks():
         level = "fail" if got["state"] == "dead" else "warn"
         return level, f"pueued が{'止まっている' if level == 'fail' else '入っていない'}", "zeyin env service --execute"
 
+    def boot():
+        from . import services
+        got = services.saved()
+        if not got:
+            return "skip", "起動時の単位は書いていない", None
+        lost = services.drift(got)
+        if lost:
+            return "fail", f"起動時の単位が消えた・変わった: {', '.join(lost)}", "zeyin env service --execute"
+        why = services.forgets_on_reboot()
+        if why:
+            return "warn", f"単位はあるが、この機械は再起動で忘れる（{why}）。起動時に動く仕組みから戻す", "zeyin env service --boot"
+        return "ok", "起動時の単位は書いたとおり", None
+
     def environment():
         from . import env
         try:
@@ -90,7 +103,7 @@ def _checks():
         free = shutil.disk_usage(home()).free / 2**30
         return ("warn", f"空きが {free:.1f} GiB しかない", None) if free < 2 else ("ok", f"空き {free:.1f} GiB", None)
 
-    return [("ledger", ledger), ("runs", runs), ("scheduler", scheduler), ("environment", environment), ("distribution", distribution), ("seats", seats), ("disk", disk)]
+    return [("ledger", ledger), ("runs", runs), ("scheduler", scheduler), ("boot", boot), ("environment", environment), ("distribution", distribution), ("seats", seats), ("disk", disk)]
 
 
 def run(record: bool = True) -> dict:

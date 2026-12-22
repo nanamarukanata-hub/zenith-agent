@@ -1,7 +1,8 @@
 # ZEYIN Agent changelog
 
-## Unreleased
+## 0.25.1
 
+- Machines that forget `/etc` on reboot (an overlay root whose upper layer lives in memory, or tmpfs): `zeyin env service --boot` now detects this and prints the one line to call from something that always runs at boot. `zeyin env service --execute` then starts pueued and writes back the boot units exactly as recorded in `state/env/boot.json`, only when the digest recomputed from that content matches the last boot-unit write in the ledger (`machine.service`, so the `scheduler` origin may do it). A tampered record is refused and reported. `zeyin watch` has a new `boot` check that fails when recorded units are missing or changed.
 - `zeyin mcp` refuses every tool when it is started inside a seat (`ZEYIN_STAGE` is set). A user-wide MCP registration is also visible to the seats ZEYIN runs, and a job must not start or stop other jobs from inside a seat.
 
 ## 0.25.0
