@@ -1,0 +1,32 @@
+name: ZEYIN preview distribution
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'nanamarukanata-hub/zeyin-agent' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and check the wheel
+        run: |
+          python -m pip wheel --no-deps ./omega/framework -w dist
+          cd dist
+          python -m pip install ./*.whl
+          version=$(python -c 'import importlib.metadata as m; print(m.version("omega-agent-tools"))')
+          test "$(zeyin --version)" = "ZEYIN Agent $version"
+          zeyin selfcheck --plain
+          sha256sum *.whl > SHA256SUMS
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Publish a new preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "zeyin-agent-v$VERSION" dist/*.whl dist/SHA256SUMS \
+            --target "$GITHUB_SHA" --prerelease --title "ZEYIN Agent $VERSION" \
+            --notes-file omega/framework/QUICKSTART.md
