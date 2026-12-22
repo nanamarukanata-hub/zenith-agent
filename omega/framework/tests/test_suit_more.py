@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import platform
 import pty
 import select
 import shutil
@@ -320,7 +321,8 @@ class 構築(SuitCase):
         sha = lambda b: hashlib.sha256(b).hexdigest()
         self.tool = {"id": "tool", "role": "試験", "version": "1.2.3", "method": "archive", "required": True, "check": ["--version"],
                      "download": {"url": "https://github.com/x/tool.tar.gz", "sha256": sha(self.archive)}, "bin": [{"name": "tool", "member": "tool-1/tool", "sha256": sha(script)}]}
-        self.data = {"schema": "zeyin/env@1", "platform": env.manifest()["platform"], "tools": [self.tool], "system": []}
+        here = f"{platform.system().lower()}-{platform.machine()}"  # 配る目録は linux-x86_64 用。試験はこの機械の目録として作る
+        self.data = {"schema": "zeyin/env@1", "platform": here, "tools": [self.tool], "system": []}
         p = mock.patch.object(env, "manifest", lambda: self.data)
         p.start()
         self.addCleanup(p.stop)
@@ -345,6 +347,11 @@ class 構築(SuitCase):
         self.assertIn("ハッシュ", got["failed"]["why"])
         self.assertFalse((env.bin_dir() / "tool").exists())
         self.assertEqual([p for p in (paths.home() / "tools").rglob("*") if p.is_file()], [])
+
+    def test_別の機械の目録では予行もしない(self):
+        self.data["platform"] = "linux-other"
+        with self.assertRaises(env.EnvError):
+            env.plan()
 
     def test_予行と違う機械では動かない_替えたあとの変更に触らない(self):
         digest = env.plan()["plan_digest"]
