@@ -82,6 +82,15 @@ zeyin env service --boot --remove --execute
 
 `dist deliver --execute` は配布先を書き換えるので、本人の承認が要る（R-022）。予行が出す番号に対して、本人が `zeyin approve --action dist.deliver --scope <配布先> --sha256 <番号> --proof …` で許す。承認は1回で消える。
 
+## 見張り（zeyin watch）
+
+```sh
+zeyin watch          # 台帳の鎖・結果の分からない変更・常駐・作業環境・配布先・席の期限・空きを点検して残す（何も変えない）
+zeyin watch --last   # 最後の結果とその古さ。zeyin status にも出る
+```
+
+失敗があると終了 1。結果は `state/watch.json`、履歴は `state/watch.jsonl`（最後の 500 行）。`zeyin env service --boot --execute` は、起動時の常駐の単位と一緒に、見張りを起動の10分後から1時間ごとに回す時計（`zeyin-watch.timer`）を書いて動かす。3時間より古い結果は「古い」と出る（時計が止まっている）。
+
 ## ほかの AI から乗る（MCP）
 
 MCP が使える AI（Claude Code・Codex・OpenCode など）は、`zeyin mcp` を通して ZEYIN に乗れる。

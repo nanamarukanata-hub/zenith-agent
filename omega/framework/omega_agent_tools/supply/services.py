@@ -130,15 +130,24 @@ def unit_dir() -> Path:
     return Path(os.environ.get("ZEYIN_SYSTEMD_DIR") or "/etc/systemd/system")
 
 
-def unit_text(zeyin: str) -> str:
-    """いまの置き場（HOME・ZEYIN_HOME・XDG）のまま、起動のたびに常駐を確かめる単位。値は環境から写し、秘密は入れない。"""
+WATCH = "zeyin-watch.service"
+TIMER = "zeyin-watch.timer"
+
+
+def _environment() -> str:
+    """単位に写す環境。決めた名前だけで、秘密は入れない。"""
     from ..engine.paths import home
     keep = {"HOME": str(Path.home()), "ZEYIN_HOME": str(home()), "ZEYIN_PRINCIPAL": "scheduler",
             "PATH": f"{bin_dir()}:/usr/local/bin:/usr/bin:/bin"}
     for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "ZEYIN_BIN"):  # XDG_RUNTIME_DIR は渡さない（起動時に無く、ソケットの場所が変わるため）
         if os.environ.get(name):
             keep[name] = os.environ[name]
-    env = "".join(f"Environment={k}={v}\n" for k, v in keep.items())
+    return "".join(f"Environment={k}={v}\n" for k, v in keep.items())
+
+
+def unit_text(zeyin: str) -> str:
+    """いまの置き場（HOME・ZEYIN_HOME・XDG）のまま、起動のたびに常駐を確かめる単位。"""
+    env = _environment()
     return ("[Unit]\nDescription=ZEYIN: start the task scheduler (pueued) after boot\nAfter=local-fs.target\n\n"
             "[Service]\nType=oneshot\n# pueued は自分で常駐する。単位を「動作中」のまま残し、起こした常駐を止めないため\nRemainAfterExit=yes\n"
             f"{env}ExecStart={zeyin} env service --execute --plain\nTimeoutStartSec=60\n\n[Install]\nWantedBy=multi-user.target\n")
@@ -153,30 +162,55 @@ def _systemctl(*args) -> None:
         raise EnvError(f"systemctl {' '.join(args)} 終了コード {done.returncode}: {done.stderr.strip()[-200:]}")
 
 
+def watch_units(zeyin: str) -> dict[str, str]:
+    """見張り（zeyin watch）を、起動の10分後から1時間ごとに回す単位と時計。"""
+    service = ("[Unit]\nDescription=ZEYIN: offline health check (zeyin watch)\nAfter=local-fs.target\n\n"
+               f"[Service]\nType=oneshot\n{_environment()}"
+               "# 見つけた失敗は state/watch.json と zeyin status に出る。失敗があると終了 1 なので、この単位も失敗として見える\n"
+               f"ExecStart={zeyin} watch --plain\nTimeoutStartSec=300\n")
+    timer = ("[Unit]\nDescription=ZEYIN: run zeyin watch every hour\n\n[Timer]\nOnBootSec=10min\nOnUnitActiveSec=1h\nRandomizedDelaySec=2min\n\n"
+             "[Install]\nWantedBy=timers.target\n")
+    return {WATCH: service, TIMER: timer}
+
+
+def units(zeyin: str) -> dict[str, str]:
+    return {UNIT: unit_text(zeyin), **watch_units(zeyin)}
+
+
 def boot(zeyin: str, execute: bool = False, remove: bool = False) -> dict:
-    """起動時に常駐を確かめる単位を書く（remove なら外す）。前の単位は記録に残す。"""
+    """起動時の単位（常駐を確かめる単位と、見張りの単位・時計）を書く（remove なら外す）。前の単位は記録に残す。"""
     from datetime import datetime
     from ..engine.paths import home
-    path = unit_dir() / UNIT
-    want = None if remove else unit_text(zeyin)
-    now = path.read_text(encoding="utf-8") if path.exists() else None
-    if now == want:
-        return {"did": "nothing", "path": str(path), "text": want}
+    want = {name: None if remove else text for name, text in units(zeyin).items()}
+    now = {name: (unit_dir() / name).read_text(encoding="utf-8") if (unit_dir() / name).exists() else None for name in want}
+    path, text = unit_dir() / UNIT, None if remove else "\n".join(f"# {name}\n{body}" for name, body in want.items())
+    rows = [{"unit": name, "path": str(unit_dir() / name), "change": "same" if now[name] == want[name] else "remove" if remove else "write"} for name in want]
+    if all(r["change"] == "same" for r in rows):
+        return {"did": "nothing", "path": str(path), "text": text, "units": rows}
     if not execute:
-        return {"did": "preview", "path": str(path), "text": want, "before": now, "would": "remove" if remove else "write"}
-    if now is not None:
+        return {"did": "preview", "path": str(path), "text": text, "before": now[UNIT], "would": "remove" if remove else "write", "units": rows}
+    old = {name: body for name, body in now.items() if body is not None and body != want[name]}
+    if old:
         keep = home() / "state" / "env" / datetime.now().strftime("%Y%m%d-%H%M%S-boot")
         keep.mkdir(parents=True, exist_ok=True, mode=0o700)
-        (keep / UNIT).write_text(now, encoding="utf-8")
+        for name, body in old.items():
+            (keep / name).write_text(body, encoding="utf-8")
     if remove:
-        _systemctl("disable", UNIT)
-        path.unlink()
+        for name in (TIMER, UNIT):
+            if now[name] is not None:
+                _systemctl("disable", name)
+        for name in want:
+            (unit_dir() / name).unlink(missing_ok=True)
         _systemctl("daemon-reload")
-        return {"did": "removed", "path": str(path), "text": None}
-    temp = path.with_name(f".{UNIT}.new")
-    temp.write_text(want, encoding="utf-8")
-    temp.chmod(0o644)
-    os.replace(temp, path)
+        return {"did": "removed", "path": str(path), "text": None, "units": rows}
+    for name, body in want.items():
+        if now[name] == body:
+            continue
+        temp = unit_dir() / f".{name}.new"
+        temp.write_text(body, encoding="utf-8")
+        temp.chmod(0o644)
+        os.replace(temp, unit_dir() / name)
     _systemctl("daemon-reload")
     _systemctl("enable", UNIT)
-    return {"did": "written", "path": str(path), "text": want}
+    _systemctl("enable", "--now", TIMER)  # 時計は今から刻む。常駐の単位はもう動いているので起こさない
+    return {"did": "written", "path": str(path), "text": text, "units": rows}

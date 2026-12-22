@@ -4,6 +4,9 @@
 
 Any AI that speaks MCP can board the suit.
 
+- `zeyin watch` runs the cheap, offline checks without changing anything: the audit chain, changes whose result is unknown, the scheduler, the tool environment, distribution targets, seats close to expiry and free disk. It keeps the latest result in `state/watch.json` and a 500-line history in `state/watch.jsonl`, and exits 1 when a check fails. A check that crashes is itself reported as a failure. `zeyin watch --last` and `zeyin status` show the latest result and its age; a result older than three hours is marked stale.
+- `zeyin env service --boot --execute` now also writes `zeyin-watch.service` and `zeyin-watch.timer` (10 minutes after boot, then hourly) and starts the timer. A machine that has only the 0.23 unit gets the watch units added, and the unchanged unit is left alone.
+
 - `zeyin mcp` lets any AI that speaks MCP board the suit (stdio, standard library only). Each tool maps to one fixed `zeyin` command: status, runs, run details, team preview and execute, stop, verify, doctor, selfcheck, env plan/verify, distribution status, runbooks, memory query and the audit chain. Values are passed as `--opt=value` and the task text after `--`, so nothing a client sends can become a flag. Every command runs as the `bridge` origin, which cannot accept, approve, publish, change rules or install tools; owner-only commands are not offered. Executing a team job needs the preview's plan number and runs in the background. `zeyin mcp config --host claude|codex|opencode|json` prints how to register it.
 
 ## 0.23.0 — 2026-12-23

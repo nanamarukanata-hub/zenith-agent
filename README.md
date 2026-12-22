@@ -44,6 +44,8 @@ zeyin accept <run>                          # owner only
 zeyin stop --now <run>                      # works even when the ledger or the screen is broken
 ```
 
+`zeyin watch` runs the offline health checks (audit chain, unknown results, scheduler, tools, distribution, seat expiry, disk) and keeps the result; `zeyin env service --boot --execute` runs it hourly, and `zeyin status` shows how old the last result is.
+
 Other AIs can board through MCP: `zeyin mcp config --host claude` (or `codex`, `opencode`, `json`) prints how to register it. Every MCP tool maps to one fixed `zeyin` command and runs as the `bridge` origin, which cannot accept, approve, publish or change rules.
 
 Until you list your protected services in `~/.zeyin-agent/protected.yaml`, jobs

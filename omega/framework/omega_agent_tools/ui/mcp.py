@@ -35,6 +35,8 @@ TOOLS = {
     "zeyin_stop": ("run を止める（run を渡す）か、全体の受付を閉じる（all=true。開け直すのは本人だけ）",
                    {"run": _s("止める run"), "all": {"type": "boolean"}}, lambda a: ["stop", "--all"] if a.get("all") else ["stop", "--now", _need(a, "run")]),
     "zeyin_verify": ("run の検証を、モデルを呼ばずに計算し直す", {"run": _s("run の番号")}, lambda a: ["verify", _need(a, "run")]),
+    "zeyin_watch": ("最後の見張りの結果（last=true）か、いま点検し直した結果。何も変えない", {"last": {"type": "boolean"}},
+                    lambda a: ["watch", "--last"] if a.get("last") else ["watch"]),
     "zeyin_doctor": ("席の実体・版・搭乗証・期限、機械の空き、止まった常駐や合っていない配布先", {}, lambda a: ["doctor"]),
     "zeyin_selfcheck": ("スーツ自身の点検（オフライン）", {}, lambda a: ["selfcheck"]),
     "zeyin_env": ("作業環境を目録と比べる（plan は入れる物の予行、verify は必須がそろうか）。何も変えない",

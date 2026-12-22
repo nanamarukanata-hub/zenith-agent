@@ -235,8 +235,11 @@ def cmd_status(a) -> Out:
     left = stop.groups()
     data = {"closed": stop.closed(), "active": [{"id": r["id"], "phase": r["phase"]} for r in active], "awaiting_owner": ready, "effect_unknown": unknown, "children": len(left),
             "seats": [{"seat": n, "card": c[0], "why": c[2], "expires": e} for n, c, e in held], "protected_ready": protected.ready(), "audit": ledger.verify(audit.Checkpoints())}
+    from ..supply import watch
+    data["watch"] = seen = watch.last()
     lines = [f"受付      {'[全体停止中]' if data['closed'] else '開いている'}", f"動作中    {len(active)} 件" + "".join(f"\n  {r['id']}  {P.state(r['phase'])}" for r in active),
-             f"採否待ち  {', '.join(ready) or 'なし'}", f"結果不明  {P('bad', ', '.join(unknown)) if unknown else 'なし'}", f"監査      {'問題なし' if not data['audit'] else '; '.join(data['audit'])}", "",
+             f"採否待ち  {', '.join(ready) or 'なし'}", f"結果不明  {P('bad', ', '.join(unknown)) if unknown else 'なし'}", f"監査      {'問題なし' if not data['audit'] else '; '.join(data['audit'])}",
+             "見張り    " + ("まだ動いていない" if seen is None else f"{seen['age_min']} 分前" + (P("bad", "（古い。時計が止まっている）") if seen["stale"] else "") + "・" + (P("bad", "失敗 " + ", ".join(seen["bad"])) if seen["bad"] else "失敗なし") + f"・注意 {seen['warns']}"), "",
              table([[n, P.state(c[0]), c[2], e or "—"] for n, c, e in held], ["席", "搭乗証", "理由", "期限が近い"])]
     return Out(data, text="\n".join(lines))
 
@@ -607,9 +610,10 @@ def cmd_env(a) -> Out:
         gate = machine_gate("起動時の単位") if a.execute else None
         got = services.boot(zeyin, execute=a.execute, remove=a.remove)
         if gate and got["did"] in ("written", "removed"):
-            machine_event(gate, ("service", services.UNIT, audit.digest(got["text"] or "")), got["did"])
-        text = {"nothing": f"{got['path']} は、もうこの中身", "written": f"書いて有効にした: {got['path']}", "removed": f"外した: {got['path']}",
-                "preview": f"予行です。{'外す' if a.remove else '書いて有効にする'}: {got['path']}\n実行するには --execute"}[got["did"]]
+            machine_event(gate, ("service", "boot-units", audit.digest(got["text"] or "")), got["did"])
+        names = "\n".join(f"  {r['unit']:<26} {dict(same='そのまま', write='書いて有効にする', remove='外す')[r['change']]}" for r in got["units"])
+        text = {"nothing": "起動時の単位は、もうこの中身", "written": "書いて有効にした（見張りの時計も動かした）", "removed": "外した",
+                "preview": "予行です。実行するには --execute"}[got["did"]] + "\n" + names
         return Out(got, outcome={"preview": "preview", "nothing": "ok"}.get(got["did"], got["did"]), text=(got["text"] or "") + "\n" + text)
     if a.what == "service":
         from ..supply import services
@@ -707,6 +711,20 @@ def cmd_backup(a) -> Out:
                    text=f"戻した: {got['to']}  ファイル {got['files']} 件\n台帳 {proof.get('events', '—')} 件・整合 {proof.get('integrity', '—')}・鎖 {proof.get('chain', '—')}\n次: {got['next']}" + (f"\n{got['note']}" if got["note"] else ""))
     got = backup.run(Ledger())
     return Out(got, exit=0 if got["ok"] else 70, outcome="done", text=f"退避して、復元で確かめた: 台帳 {got['restored']['events']} 件・整合 {got['restored']['integrity']}・鎖 {got['restored']['chain']}\n{got['note']}")
+
+
+def cmd_watch(a) -> Out:
+    from ..supply import watch
+    if a.last:
+        got = watch.last()
+        if got is None:
+            return Out({"last": None}, text="見張りはまだ動いていない（zeyin watch、時計は zeyin env service --boot --execute）")
+        text = f"最後の見張り {got['at']}（{got['age_min']} 分前{'・古い' if got['stale'] else ''}）  失敗 {got['fails']}  注意 {got['warns']}" + (f"\n失敗: {', '.join(got['bad'])}" if got["bad"] else "")
+        return Out(got, outcome="pass" if got["ok"] and not got["stale"] else "fail", exit=0 if got["ok"] and not got["stale"] else 1, text=text)
+    got = watch.run()
+    mark = {"ok": P("ok", "[良し]"), "warn": P("wait", "[注意]"), "fail": P("bad", "[失敗]"), "skip": "[省略]"}
+    lines = [f"{mark[r['level']]} {r['check']:<13} {r['detail']}" + (f"  → {r['next']}" if r["next"] and r["level"] != "ok" else "") for r in got["checks"]]
+    return Out(got, outcome="pass" if got["ok"] else "fail", exit=0 if got["ok"] else 1, text="\n".join(lines) + f"\n\n失敗 {got['fails']}  注意 {got['warns']}  （state/watch.json に残した）")
 
 
 def cmd_mcp(a) -> Out:
@@ -912,6 +930,8 @@ COMMANDS = {
     "dist": ("供給", "スキルの束を作る・照合する・受領を記録する", "build --target T --source DIR | verify --source 束 [--deployed DIR] [--target T] | receipt --target T --bundle B | status | check [--target T] | deliver --target T [--execute] | rollback ID --execute",
              _args(arg("what", choices=["build", "verify", "receipt", "status", "check", "deliver", "rollback"]), arg("id", nargs="?"), arg("--target"), arg("--source"), arg("--vessel", default="plain", choices=["plain", "claude", "chatgpt"]), F("--split"), F("--execute"), arg("--deployed"), arg("--bundle")), cmd_dist, "0  1 不一致  2 照合不能", "zeyin dist build --target chatgpt --source skills --vessel chatgpt", "catalog"),
     "push-check": ("供給", "外へ送る前に、送り先・秘密・私的な語・履歴を調べる", "[--remote R] [--expect 所有者/名前] [--base 版]", _args(arg("--repo"), arg("--remote", default="origin"), arg("--expect"), arg("--base")), cmd_push_check, "0 送ってよい  10 送らない", "zeyin push-check --remote origin", "version"),
+    "watch": ("調べる", "見張り：台帳の鎖・結果不明の変更・常駐・作業環境・配布先・席の期限・空きを、何も変えずに点検して残す", "[--last]",
+              _args(F("--last")), cmd_watch, "0 失敗なし  1 失敗あり（--last では古すぎる時も）", "zeyin watch", "status, doctor, env service --boot"),
     "mcp": ("始める", "MCP が使える AI から ZEYIN に乗る入口。子は bridge として動き、本人だけの操作は出さない", "[serve] | config [--host claude|codex|opencode|json]",
             _args(arg("what", nargs="?", default="serve", choices=["serve", "config"]), arg("--host", default="claude")), cmd_mcp, "0  64 host が違う",
             "zeyin mcp config --host claude", "status, stop"),

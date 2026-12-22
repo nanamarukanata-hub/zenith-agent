@@ -423,14 +423,26 @@ class 常駐(SuitCase):
             self.assertIn("Environment=ZEYIN_PRINCIPAL=scheduler", text)
             self.assertIn("RemainAfterExit=yes", text)
             self.assertNotIn("SOME_API_KEY", text, "環境は決めた名前だけ写す")
+            self.assertIn("ExecStart=/opt/z/bin/zeyin watch --plain", text, "見張りの単位も書く")
+            self.assertIn("OnUnitActiveSec=1h", text)
+            self.assertEqual([r["change"] for r in preview["units"]], ["write"] * 3)
             self.assertEqual(services.boot("/opt/z/bin/zeyin", execute=True)["did"], "written")
-            self.assertEqual(calls, [("daemon-reload",), ("enable", services.UNIT)])
+            self.assertEqual(calls, [("daemon-reload",), ("enable", services.UNIT), ("enable", "--now", services.TIMER)])
             self.assertEqual(services.boot("/opt/z/bin/zeyin", execute=True)["did"], "nothing")
             self.assertEqual(services.boot("/opt/z/bin/zeyin", execute=True, remove=True)["did"], "removed")
-        self.assertFalse((self.tmp / "systemd" / services.UNIT).exists())
-        self.assertEqual(calls[-2:], [("disable", services.UNIT), ("daemon-reload",)])
-        kept = list((paths.home() / "state" / "env").glob("*-boot/" + services.UNIT))
-        self.assertEqual(len(kept), 1, "外す前の単位は記録に残す")
+        self.assertEqual([p.name for p in (self.tmp / "systemd").iterdir()], [], "三つとも外す")
+        self.assertEqual(calls[-3:], [("disable", services.TIMER), ("disable", services.UNIT), ("daemon-reload",)])
+        kept = sorted(p.name for p in (paths.home() / "state" / "env").glob("*-boot/*"))
+        self.assertEqual(kept, sorted([services.UNIT, services.WATCH, services.TIMER]), "外す前の単位は記録に残す")
+
+    def test_古い版の単位だけがあれば_見張りを足し_常駐の単位はそのまま(self):
+        os.environ["ZEYIN_SYSTEMD_DIR"] = str(self.tmp / "systemd")
+        (self.tmp / "systemd").mkdir()
+        (self.tmp / "systemd" / services.UNIT).write_text(services.unit_text("/opt/z/bin/zeyin"), encoding="utf-8")
+        with mock.patch.object(services, "_systemctl"):
+            got = services.boot("/opt/z/bin/zeyin", execute=True)
+        self.assertEqual([r["change"] for r in got["units"]], ["same", "write", "write"])
+        self.assertFalse(list((paths.home() / "state" / "env").glob("*-boot")), "変えていない単位は控えない")
 
     def test_古い物を片付けて起こし_繋がるまで待つ(self):
         executable(self.tmp / "local-bin" / "pueued", b"#!/bin/sh\n")
