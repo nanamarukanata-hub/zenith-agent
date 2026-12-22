@@ -50,7 +50,7 @@ for name in sys.argv[1:]:
         continue
     suite.addTest(found)
 suite.run(Result())
-print("\n''' + MARK + r'''" + json.dumps(got, ensure_ascii=False), flush=True)
+print("\n''' + MARK + r'''" + json.dumps(got), flush=True)  # 符号化に関わらず読めるよう ASCII で
 '''
 
 
@@ -124,11 +124,17 @@ def run_tests(source: Path, names: list[str], python: str | None = None, timeout
     if not names:
         return {}
     with tempfile.TemporaryDirectory(prefix="zeyin-acceptance-") as tmp:
-        env = {"HOME": tmp, "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
-               "PYTHONPATH": f"{source}{os.pathsep}{source / 'tests'}", "NO_COLOR": "1", "TMPDIR": tmp}
+        # 決まった名前だけを渡す。Windows の子は SYSTEMROOT などが無いと動かない
+        keep = ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT")
+        env = {k: os.environ[k] for k in keep if k in os.environ}
+        env.update({"HOME": tmp, "USERPROFILE": tmp, "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp, "LANG": "C.UTF-8", "PYTHONUTF8": "1",
+                    "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1", "NO_COLOR": "1",
+                    "PYTHONPATH": f"{source}{os.pathsep}{source / 'tests'}"})
+        env.setdefault("PATH", os.defpath)
         try:
-            done = subprocess.run([python or sys.executable, "-P", "-c", RUNNER, *names], cwd=source / "tests", env=env,
-                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+            # -P は 3.11 から。作業場所は tests なので、先頭に入るのは試験のフォルダだけ
+            done = subprocess.run([python or sys.executable, "-c", RUNNER, *names], cwd=source / "tests", env=env,
+                                  stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired:
             raise AcceptError(f"試験が {timeout} 秒で終わらない")
     line = next((l for l in reversed(done.stdout.splitlines()) if l.startswith(MARK)), None)
