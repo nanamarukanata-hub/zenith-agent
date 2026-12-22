@@ -82,7 +82,7 @@ def inventory(agent=None,query=None):
 HELP={
  "claude":(("--help",),("--print","--permission-mode","--output-format")),
  "codex":(("exec","--help"),("--sandbox","--json","--ephemeral","--skip-git-repo-check")),
- "opencode":(("run","--help"),("--agent","--standalone","--model")),
+ "opencode":(("run","--help"),("--agent","--model")),
  "antigravity":(("--help",),("--mode","--sandbox","--output-format")),
  "hermes":(("chat","--help"),("--oneshot","--max-turns")),
  "openclaw":(("agent","exec","--help"),("--isolated","--config-override","--json")),

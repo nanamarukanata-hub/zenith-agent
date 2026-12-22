@@ -1,0 +1,66 @@
+# 席の定義。違いはすべてここに書き、core には席の名前を書かない。
+schema: zeyin/seat@1
+id: openclaw
+kind: cli
+host:
+  binary: ~/.local/bin/openclaw
+  version: 2026.12.15
+  sha256: 2e0844df2c30534a2019698e0c82942ff434df6a443f312750149a3996c000b2
+state: 旗を実測・適合試験待ち
+max_level: L1
+pilot:
+  model: openai/gpt-6-astra
+  family: GPT系
+launch:
+  argv:
+  - agent
+  - exec
+  - --isolated
+  - --no-auth-env-only
+  - --code-mode
+  - direct
+  - --config-override
+  - '{"tools":{"profile":"coding","allow":["read"],"deny":["exec","process","browser","message","cron","automations","sessions_spawn","sessions_send","nodes","gateway","secrets"]}}'
+  - --cwd
+  - '{workdir}'
+  - --model
+  - '{model}'
+  - --json
+  - --message-file
+  - '-'
+  argv_write: null
+  flags: null
+  packet_via: stdin
+  workdir_flag: --cwd
+  verified_flags: []
+  help_args:
+  - agent
+  - exec
+  - --help
+  reply:
+    format: json
+    text: final
+    input_tokens: usage.input
+    output_tokens: usage.output
+readonly: enforced
+persona:
+  target: ~/.openclaw/workspace/SOUL.md
+  format: markdown
+account_pool: chatgpt
+auth:
+  expires: null
+failure_rules:
+- {class: AUTH_EXPIRED, pattern: 'auth order for \S+ has no usable profiles|no usable (auth )?profiles'}
+capabilities:
+- propose
+- read
+- plan
+- review
+external: true
+host_records: []
+notes:
+- 認証の期限が来たら、本人がログインし直す。期限は ZEYIN_HOME/seats/openclaw.yaml に書く
+unconfirmed:
+- launch.argv_write
+- launch.flags
+- auth.expires

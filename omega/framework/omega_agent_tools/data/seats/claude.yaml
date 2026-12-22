@@ -1,0 +1,75 @@
+# 席の定義。違いはすべてここに書き、core には席の名前を書かない。
+schema: zeyin/seat@1
+id: claude
+kind: cli
+host:
+  binary: ~/.local/bin/claude
+  version: 2.1.353
+  sha256: 6c8bbf41f69362e84ab62bfc261cd6d191de8c8c004fe4c4a93774e4c08df399
+state: 旗を実測・適合試験待ち
+max_level: L2
+pilot:
+  model: claude-sonnet-5-5
+  family: Claude系
+launch:
+  argv:
+  - -p
+  - --output-format
+  - json
+  - --model
+  - '{model}'
+  - --no-session-persistence
+  - --strict-mcp-config
+  - --permission-mode
+  - plan
+  - --tools
+  - Read,Glob,Grep
+  argv_write:
+  - -p
+  - --output-format
+  - json
+  - --model
+  - '{model}'
+  - --no-session-persistence
+  - --strict-mcp-config
+  - --permission-mode
+  - acceptEdits
+  - --tools
+  - Read,Glob,Grep,Edit,Write
+  flags: null
+  packet_via: stdin
+  workdir_flag: null
+  verified_flags: []
+  help_args:
+  - --help
+  reply:
+    format: json
+    text: result
+    model: modelUsage
+    error: is_error
+    input_tokens: usage.input_tokens
+    output_tokens: usage.output_tokens
+readonly: enforced
+persona:
+  target: ~/.claude/CLAUDE.md
+  format: markdown
+account_pool: claude-subscription
+auth:
+  expires: null
+failure_rules: []
+capabilities:
+- propose
+- read
+- plan
+- review
+- patch
+external: true
+host_records: []
+notes:
+- Claude の web と同じ契約の枠なら、同時には使わない
+- --max-turns は、この版のヘルプに無いので使わない
+- 認証の期限は、この機械の ZEYIN_HOME/seats/claude.yaml に書く
+unconfirmed:
+- launch.flags
+- launch.workdir_flag
+- auth.expires

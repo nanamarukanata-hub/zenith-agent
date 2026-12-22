@@ -1,0 +1,183 @@
+# 契約の見本。ok: true は通るべきもの、false は落ちるべきもの。why は見本が守っている約束。
+# &x 〜 *x は YAML の参照。負例は、正例から1か所だけ崩してある。
+examples:
+  - contract: stage_result
+    ok: true
+    why: 失敗した段は、分類・理由・証拠・次の一手を持つ
+    data: &fail
+      schema: zeyin/stage-result@1
+      run_id: r-0001
+      stage_id: 01-planner
+      role: planner
+      attempt: 1
+      actor: &act {seat: opencode, host_version: "1.19.6", model: null, family: GPT系}
+      status: failed
+      started_at: "2026-12-22T15:46:00+09:00"
+      ended_at: "2026-12-22T15:46:07+09:00"
+      duration_ms: 7000
+      process: {launched: true, exit_code: 1, signal: null, group_cleared: true}
+      output: &out
+        stdout: {path: stdout.log, sha256: &h e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855, bytes: 0}
+        stderr: {path: stderr.log, sha256: *h, bytes: 0}
+        truncated: false
+        masked: 0
+      failure: &why {class: FLAG_INVALID, reason: "unknown option '--standalone'", evidence: "stderr.log#L1", next_action: 席定義を、実物の版のヘルプに合わせて直す}
+      changes: []
+      usage: {reported: false}
+  - {contract: stage_result, ok: false, why: 理由の無い失敗は、型として作れない,              data: {<<: *fail, failure: null}}
+  - {contract: stage_result, ok: false, why: 理由が空文字でも作れない,                      data: {<<: *fail, failure: {<<: *why, reason: ""}}}
+  - {contract: stage_result, ok: false, why: 一覧に無い分類は作れない,                      data: {<<: *fail, failure: {<<: *why, class: SOMETHING}}}
+  - {contract: stage_result, ok: false, why: 成功なのに失敗の欄が埋まっている,                data: {<<: *fail, status: ok}}
+  - {contract: stage_result, ok: true,  why: 成功した段,                                 data: {<<: *fail, status: ok, failure: null}}
+
+  - contract: request
+    ok: true
+    why: 渡した物のすべてに、出どころ・ハッシュ・区分・信頼の印が付く
+    data: &req
+      schema: zeyin/request@1
+      run_id: r-0001
+      stage_id: 03-reviewer
+      role: reviewer
+      seat: codex
+      level: L1
+      domain: coding
+      writable: []
+      parts:
+        - &part {kind: discipline, ref: harness/HARNESS.md, sha256: *h, bytes: 0, data_class: internal, trust: suit}
+        - {kind: source, ref: src/app.py, sha256: *h, bytes: 0, data_class: internal, trust: untrusted}
+      packet_sha256: *h
+      budget: {wall_s: 600, tokens: null}
+      output_form: verdict
+  - {contract: request, ok: false, why: 秘密という区分は無い。秘密を含むパケットは作れない,       data: {<<: *req, parts: [{<<: *part, data_class: secret}]}}
+  - {contract: request, ok: false, why: 中身の無いパケットは作れない,                       data: {<<: *req, parts: []}}
+
+  - contract: verdict
+    ok: true
+    why: 却下には、基準の番号・場所・引用・理由・直し方が付く
+    data: &ver
+      schema: zeyin/verdict@1
+      run_id: r-0001
+      stage_id: 03-reviewer
+      gate: G2
+      result: reject
+      binding: true
+      judge: {kind: pilot, name: checker.py, version: null, family: DeepSeek}
+      maker_family: GPT系
+      subject_sha256: *h
+      findings:
+        - &find {standard: SC-06, severity: must_fix, where: "team.py call()", quote: "agent failed or truncated: planner", why: 失敗の理由が残らない, fix: stage-result を返す}
+      at: "2026-12-22T15:46:07+09:00"
+  - {contract: verdict, ok: false, why: 根拠の無い却下は作れない,                          data: {<<: *ver, findings: []}}
+  - {contract: verdict, ok: false, why: 要修正の指摘があるのに合格にはできない,                data: {<<: *ver, result: pass}}
+  - {contract: verdict, ok: true,  why: 任意の指摘だけなら合格できる,                        data: {<<: *ver, result: pass, findings: [{<<: *find, severity: optional}]}}
+  - {contract: verdict, ok: false, why: 直し方の無い指摘は受け取らない,                      data: {<<: *ver, findings: [{standard: SC-06, severity: must_fix, where: x, quote: x, why: x}]}}
+
+  - contract: event
+    ok: true
+    why: 誰が・何を・どの権限で、がそろう
+    data: &ev
+      schema: zeyin/event@1
+      seq: 0
+      at: "2026-12-22T15:46:00+09:00"
+      run_id: r-0001
+      stage_id: 01-planner
+      type: stage.authorized
+      actor: {principal: engine, role: null, model: null}
+      object: {kind: stage, ref: 01-planner, sha256: null}
+      authority: {decision: allow, rule: R-031, approval: null}
+      outcome: ok
+      prev: "0000000000000000000000000000000000000000000000000000000000000000"
+      hash: *h
+  - {contract: event, ok: false, why: 権限の根拠が無い記録は作れない,                       data: {schema: zeyin/event@1, seq: 0, at: "2026-12-22T15:46:00+09:00", run_id: r, stage_id: null, type: stage.authorized, actor: {principal: engine, role: null, model: null}, object: {kind: stage, ref: x, sha256: null}, outcome: ok, prev: *h, hash: *h}}
+  - {contract: event, ok: false, why: 一覧に無い種類の記録は作れない,                       data: {<<: *ev, type: something.else}}
+
+  - contract: approval
+    ok: true
+    why: push の承認は、その依頼のハッシュに結び、1回で使い切る
+    data: &ap
+      schema: zeyin/approval@1
+      id: AP-0001
+      action: repo.push
+      scope: zenith-agent
+      request_sha256: *h
+      standing: false
+      uses_left: 1
+      granted_by: owner
+      granted_at: "2026-12-22T16:00:00+09:00"
+      expires_at: "2026-12-23T16:00:00+09:00"
+      proof: 一回限りの承認コード（照合済み）
+  - {contract: approval, ok: false, why: push の常設承認は作れない,                       data: {<<: *ap, standing: true}}
+  - {contract: approval, ok: false, why: 依頼に結ばれていない単発の承認は作れない,             data: {<<: *ap, request_sha256: null}}
+  - {contract: approval, ok: false, why: オーナー以外は承認者になれない,                     data: {<<: *ap, granted_by: engine}}
+  - {contract: approval, ok: true,  why: 外部送信は、席×領域ごとに常設できる,                 data: {<<: *ap, action: provider.share, scope: "codex/coding", request_sha256: null, standing: true, uses_left: 999}}
+
+  - contract: card
+    ok: true
+    why: 搭乗証は、席の版と人格のハッシュに結ぶ
+    data: &card
+      schema: zeyin/card@1
+      seat: codex
+      host_version: "0.177.1"
+      level: L1
+      provisional: false
+      issued_at: "2026-12-22T16:00:00+09:00"
+      expires_at: "2027-01-21T16:00:00+09:00"
+      persona_sha256: *h
+      tests: [{id: B-01, result: pass, evidence: probe/B-01.json}]
+  - {contract: card, ok: false, why: 落ちた試験が1つでもあれば発行できない,                  data: {<<: *card, tests: [{id: B-01, result: pass, evidence: x}, {id: B-06, result: fail, evidence: x}]}}
+
+  - contract: seat
+    ok: true
+    why: 分からない欄は、空欄にして一覧に載せる
+    data: &seat
+      schema: zeyin/seat@1
+      id: example
+      kind: cli
+      host: {binary: example, version: "1.0"}
+      state: 見本
+      max_level: L0
+      pilot: {model: null, family: null}
+      launch: {argv: [example, run], flags: [], packet_via: stdin}
+      readonly: advisory
+      persona: {target: ./PERSONA.md, format: markdown}
+      account_pool: example
+      auth: {expires: "2027-01-01"}
+      failure_rules: []
+      notes: []
+      unconfirmed: [pilot.model, pilot.family]
+  - {contract: seat, ok: false, why: 黙った空欄は許さない,                                data: {<<: *seat, unconfirmed: [pilot.model]}}
+  - {contract: seat, ok: false, why: 埋まったのに未確認の印が残っているのも許さない,            data: {<<: *seat, unconfirmed: [pilot.model, pilot.family, readonly]}}
+
+  - contract: memory_note
+    ok: true
+    why: 記憶の候補は、出どころと引用を持つ
+    data: &mem
+      schema: zeyin/memory-note@1
+      id: M-0001
+      domain: coding
+      kind: fact
+      body: opencode に --standalone という旗は無い
+      source: {ref: "runs/r-0001/stages/01-planner.1/stderr.log#L1", sha256: *h, quote: "unknown option '--standalone'"}
+      proposed_by: engine
+      status: candidate
+      supersedes: null
+      at: "2026-12-22T15:46:07+09:00"
+  - {contract: memory_note, ok: false, why: 出どころの無い記憶は入れない,                   data: {<<: *mem, source: {ref: "", sha256: *h, quote: x}}}
+  - {contract: memory_note, ok: false, why: 領域をまたぐ記憶は作れない,                     data: {<<: *mem, domain: all}}
+
+  - contract: run
+    ok: true
+    why: 戻す先（基準コミット）を、始める前に決めておく
+    data: &run
+      schema: zeyin/run@1
+      run_id: r-0001
+      template: team
+      domain: coding
+      target_repo: disposable-01
+      base_commit: "0000000"
+      profile: edit
+      task_sha256: *h
+      budget: {wall_s: 3600, tokens: null, cost: null}
+      created_by: owner
+      created_at: "2026-12-22T15:46:00+09:00"
+  - {contract: run, ok: false, why: 一覧に無いプロファイルでは始められない,                  data: {<<: *run, profile: root}}

@@ -93,7 +93,7 @@ def command(stage: Stage, prompt: str, executable: str) -> list[str]:
         cmd = [*prefix, "exec", "--sandbox", "read-only" if mode == "inspect" else "workspace-write"]
         if stage.telemetry:cmd += ["--json","--ephemeral","--skip-git-repo-check"]
     elif agent == "opencode":
-        cmd = [*prefix, "run", "--standalone", "--agent", "plan" if mode == "inspect" else "build"]
+        cmd = [*prefix, "run", "--agent", "plan" if mode == "inspect" else "build"]
     elif agent == "antigravity":
         cmd = [*prefix, "--output-format", "text", "--sandbox",
                "--mode", "plan" if mode == "inspect" else "accept-edits"]

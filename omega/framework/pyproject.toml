@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omega-agent-tools"
-version = "0.17.0"
-description = "Unified agent CLI with independently implemented tools and pinned official Agent Skills adaptations."
+version = "0.20.0"
+description = "ZEYIN Agent: a CLI suit any coding or writing AI can board. Preview first, evidence before acceptance, stop that is verified."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["PyYAML>=6,<7"]
@@ -19,14 +19,16 @@ harness = ["tiktoken>=0.7,<1"]
 mcp = ["mcp>=1.29,<2"]
 
 [project.scripts]
-zeyin-novel = "omega_agent_tools.novel.cli:main"
+zeyin = "omega_agent_tools.ui.cli:main"
+zenith = "omega_agent_tools.ui.cli:main"
+zeyin-muse = "omega_agent_tools.ui.cli:muse_main"
+zenith-muse = "omega_agent_tools.ui.cli:muse_main"
+zeyin-novel = "omega_agent_tools.ui.cli:novel_main"
 omega-skills = "omega_agent_tools.cli:main"
 omega = "omega_agent_tools.orchestrator:main"
-zeyin = "omega_agent_tools.orchestrator:main"
-zenith = "omega_agent_tools.orchestrator:main"
 
 [tool.setuptools.packages.find]
 include = ["omega_agent_tools*"]
 
 [tool.setuptools.package-data]
-omega_agent_tools = ["harness/*.json", "harness/*.md", "harness/*.txt", "harness/plugins/*.json", "official/*/*/*", "novel/*.json", "novel/*.md", "novel/LICENSE", "catalogs/*.json", "resource_catalogs/*.json"]
+omega_agent_tools = ["data/**/*", "harness/*.json", "harness/*.md", "harness/*.txt", "harness/plugins/*.json", "official/*/*/*", "novel/*.json", "novel/*.md", "novel/LICENSE", "catalogs/*.json", "resource_catalogs/*.json"]

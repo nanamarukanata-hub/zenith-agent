@@ -1,0 +1,40 @@
+# ZEYIN の目録（見本）。この機械の正本は ZEYIN_HOME/catalog.yaml に置く（公開しない）。人が読む CATALOG.md は、正本の隣に作る。
+# verdict: keep 採用 / rework 改造して採用 / generate 生成物にする / demote 格下げ / hold 保留 / exclude 除外 / external 外部の正本 / protect 触らない
+# authority: 正本の在りか。visibility が undecided のものが残る間、公開リポジトリへの push は R-018 が止める。
+assets:
+  - id: FW-01
+    name: omega-agent-tools（この配布物）
+    kind: code
+    measured: 0.20.0
+    verdict: keep
+    authority: repo
+    destination: omega_agent_tools/
+    domain: common
+    visibility: public
+    license: MIT
+    reason: スーツの本体。基準・記憶・装備・検証をここに持つ
+    unconfirmed: []
+  - id: SK-01
+    name: 自分のスキル集（見本）
+    kind: skill
+    measured: 見本のため無し
+    verdict: keep
+    authority: repo
+    destination: equipment/skills/
+    domain: common
+    visibility: private
+    license: null
+    reason: 見本。実物の件数・公開範囲・許諾は、手元の目録に書く
+    unconfirmed: [license]
+  - id: SV-01
+    name: 守る稼働系（見本）
+    kind: service
+    measured: 見本のため無し
+    verdict: protect
+    authority: outside
+    destination: 触らない
+    domain: common
+    visibility: private
+    license: null
+    reason: 見本。名前と場所は ZEYIN_HOME/protected.yaml に書く
+    unconfirmed: [license]

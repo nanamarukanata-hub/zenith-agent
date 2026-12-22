@@ -1,5 +1,42 @@
 # ZEYIN Agent changelog
 
+## 0.20.0 — 2026-12-22
+
+One engine, one ledger, one entry point. Every job now runs through the same ten steps, whichever AI is in the seat.
+
+- `zeyin` is a new CLI: preview by default, `--execute` needs the digest the preview printed, twelve exit codes, `--json` and `--plain`, a line shell and a full-screen view.
+- Failures carry a class, reason, evidence and next action. 24 classes; only temporary provider errors are retried, at most twice.
+- `zeyin stop` works without the ledger, the screen or a model, and says "unconfirmed" when it cannot prove that no child is left (cgroup v2).
+- Work happens in an independent clone with no push target. The original repository is compared before and after every stage.
+- Gates G0–G2: scope and secrets, tests or text checks, then a reviewer from a different model family. Findings without a verbatim quote are dropped. `zeyin verify` recomputes the verdict without calling a model.
+- The owner can reject anything, and turn a rejection into a rule only after it is replayed against past accepted work.
+- Seats are plain YAML. A seat flies only with a card from `zeyin seat probe`; a changed version, binary, model or persona voids it.
+- Role play saves speech and state together every turn; rewinding also removes what a character learned.
+- `zeyin env` builds a work environment from a pinned manifest: hash-checked downloads, atomic launcher swaps, rollback.
+- `zeyin brain` requires a domain and never mixes coding and writing memory.
+- Supply: catalog, reproducible bundles, a pre-push check for secrets, private words, absolute home paths and history.
+- Breaking: `zeyin run|council|workflow|harness --execute` are refused, because they bypass cards, stop and audit. Everything else from 0.17 is under `zeyin legacy`.
+- `zeyin-muse team`, `autodev`, `studio`, `team-research` and `team-status` now run the new engine. Other old `zeyin-muse` commands still pass through to the runtime named in `ZEYIN_HOME/legacy.yaml`.
+- The package ships generic definitions only. Your protected services, asset catalog, delivery targets and seat paths go in `ZEYIN_HOME` (`protected.yaml`, `catalog.yaml`, `targets.yaml`, `seats/`), which is never published. Until `protected.yaml` has an entry, only disposable repositories run.
+- `zeyin push-check --base B` checks only the files changed since `B`, plus every line added in the commits after it. A line marked `push-check: fixture` skips the shape checks (for fake values that test the detector); real secret values and private words are still refused. `key=lambda …` and other code after a lowercase `key` are no longer reported as secrets.
+- `zeyin backup` proves the copy with `restic dump`, so machines whose folders belong to an unmapped group (user namespaces) can back up.
+- Seat output is read without color codes before it is classified, so a colored error line is no longer hidden behind a plain warning.
+- ZEYIN Novel is included. `zeyin novel` and `zeyin-novel` run it, or the runtime named in `ZEYIN_HOME/legacy.yaml` if one is set.
+- Not 1.0: the second-day acceptance run and a third model family are still open.
+
+## 0.17.1 — 2026-12-22
+
+- Remove the nonexistent `--standalone` flag from the opencode launch commands.
+- Raise the RustXNG timeout from 25 to 60 seconds.
+
+## 0.17.0 — 2026-12-20
+
+- Isolated development, studio and research workflows (see TEAM.md).
+
+## 0.16.0
+
+- No detailed record was kept for this version.
+
 ## 0.15.1 — 2026-12-20
 
 - Add isolated local Mem0/Ruri worker and optional official Skills SDK discovery.

@@ -1,0 +1,66 @@
+# 席の定義。違いはすべてここに書き、core には席の名前を書かない。
+schema: zeyin/seat@1
+id: opencode
+kind: cli
+host:
+  binary: ~/.local/bin/opencode
+  version: 1.19.6
+  sha256: aab0a58cd7fc5a1f17495b76c08e79989d331653d8b63156aca2f6e9e36d1173
+state: 旗を実測・適合試験待ち
+max_level: L1
+pilot:
+  model: openai/gpt-6-astra
+  family: GPT系
+launch:
+  argv:
+  - run
+  - --format
+  - json
+  - --agent
+  - plan
+  - --dir
+  - '{workdir}'
+  - --model
+  - '{model}'
+  argv_write: null
+  flags: null
+  packet_via: arg
+  workdir_flag: --dir
+  verified_flags: []
+  help_args:
+  - run
+  - --help
+  reply:
+    format: jsonl
+    when:
+      type: text
+    text: part.text
+    join: true
+    input_tokens: part.tokens.input
+    output_tokens: part.tokens.output
+readonly: advisory
+persona:
+  target: ~/.config/opencode/AGENTS.md
+  format: markdown
+account_pool: chatgpt
+auth:
+  expires: null
+failure_rules:
+- class: FLAG_INVALID
+  pattern: --standalone
+capabilities:
+- propose
+- read
+- plan
+- review
+external: true
+host_records:
+- ~/.local/share/opencode/log
+- ~/.local/share/opencode/opencode.db
+notes:
+- モデルを指定しないと、使えないサービス階層のモデルが選ばれて 400 になる
+- 書く役には使わない（渡した場所の外で動いた記録がある）
+unconfirmed:
+- launch.argv_write
+- launch.flags
+- auth.expires

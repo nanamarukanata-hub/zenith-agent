@@ -1,0 +1,52 @@
+# 席の定義。違いはすべてここに書き、core には席の名前を書かない。
+schema: zeyin/seat@1
+id: agy
+kind: cli
+host:
+  binary: ~/.local/bin/agy
+  version: 1.6.1
+  sha256: 93a2c733b736b700109b4efe9455e553fd97727d69f3dd3974cda0229b899a57
+state: 枠の回復待ち（12/25 の見込み）
+max_level: L0
+pilot:
+  model: null
+  family: Gemini系
+launch:
+  argv:
+  - --output-format
+  - json
+  - --sandbox
+  - --mode
+  - plan
+  - --model
+  - '{model}'
+  - --print
+  argv_write: null
+  flags: null
+  packet_via: arg
+  workdir_flag: null
+  verified_flags: []
+  help_args:
+  - --help
+  reply:
+    format: json
+    text: response
+readonly: advisory
+persona:
+  target: ~/.gemini/config/GEMINI.md
+  format: markdown
+account_pool: google
+auth:
+  expires: null
+failure_rules: []
+capabilities: []
+external: true
+host_records: []
+notes:
+- モデル名は未確認。枠が戻ってから適合試験をする
+unconfirmed:
+- pilot.model
+- launch.argv_write
+- launch.flags
+- launch.workdir_flag
+- auth.expires

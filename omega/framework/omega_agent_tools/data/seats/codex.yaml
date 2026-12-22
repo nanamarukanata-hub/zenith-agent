@@ -1,0 +1,77 @@
+# 席の定義。違いはすべてここに書き、core には席の名前を書かない。
+schema: zeyin/seat@1
+id: codex
+kind: cli
+host:
+  binary: ~/.local/bin/codex
+  version: 0.177.1
+  sha256: f9b71b1aa583ce0044f5b064997068db96696706e1922eff0dd071e25d9e6004
+state: 旗を実測・適合試験待ち
+max_level: L2
+pilot:
+  model: gpt-6-astra
+  family: GPT系
+launch:
+  argv:
+  - exec
+  - --json
+  - --ephemeral
+  - --skip-git-repo-check
+  - --sandbox
+  - read-only
+  - --cd
+  - '{workdir}'
+  - --model
+  - '{model}'
+  - '-'
+  argv_write:
+  - exec
+  - --json
+  - --ephemeral
+  - --skip-git-repo-check
+  - --sandbox
+  - workspace-write
+  - --cd
+  - '{workdir}'
+  - --model
+  - '{model}'
+  - '-'
+  flags: null
+  packet_via: stdin
+  workdir_flag: --cd
+  verified_flags: []
+  help_args:
+  - exec
+  - --help
+  reply:
+    format: jsonl
+    when:
+      type: item.completed
+      item.type: agent_message
+    text: item.text
+    input_tokens: usage.input_tokens
+    output_tokens: usage.output_tokens
+readonly: enforced
+persona:
+  target: ~/.codex/AGENTS.md
+  format: markdown
+account_pool: chatgpt
+auth:
+  expires: null
+failure_rules: []
+capabilities:
+- propose
+- read
+- plan
+- review
+- patch
+external: true
+host_records:
+- ~/.codex/sessions
+- ~/.codex/log
+notes:
+- ここに書いた場所の codex を呼ぶ。別の場所や版を使う機械では、ZEYIN_HOME/seats/codex.yaml で替える
+- JSON の出力に、答えたモデルの名前は出ない
+unconfirmed:
+- launch.flags
+- auth.expires

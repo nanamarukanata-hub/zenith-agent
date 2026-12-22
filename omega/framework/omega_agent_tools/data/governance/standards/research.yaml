@@ -1,0 +1,5 @@
+# 調査の基準。
+standards:
+  - {id: SE-01, domain: research, text: 主張ごとに、出典・位置・原文のハッシュが付いている,           severity: fatal,    severity_confirmed: false, check: {by: tool, with: evidence.py},                    source: 装備層の「証拠管理・出典の保持」, status: active, samples: {pass: [], fail: []}, unconfirmed: []}
+  - {id: SE-02, domain: research, text: 反例を探した記録がある,                                 severity: must_fix, severity_confirmed: false, check: {by: tool, with: 段の記録},                         source: team-research の counterexamples 役, status: active, samples: {pass: [], fail: []}, unconfirmed: []}
+  - {id: SE-03, domain: research, text: 確かめていないことを断定していない,                       severity: fatal,    severity_confirmed: false, check: {by: objection, with: checker.py},                 source: 構想 冒頭「未確認のものは未確認と明記する」, status: active, samples: {pass: [], fail: []}, unconfirmed: []}

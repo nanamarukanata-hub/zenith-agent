@@ -1,0 +1,5 @@
+# RP の基準。1ターンごとに当てるので、機械で即座に見られるものを先に置く。
+standards:
+  - {id: SR-01, domain: writing, text: 一人称と固定語が辞書と一致する,                           severity: fatal,    severity_confirmed: false, check: {by: tool, with: novel_inspector.py},              source: novel_inspector,         status: active, samples: {pass: [], fail: []}, unconfirmed: []}
+  - {id: SR-02, domain: writing, text: 場面状態（時・場所・居る人・関係）と矛盾しない,               severity: fatal,    severity_confirmed: false, check: {by: objection, with: checker.py},                 source: 装備層の「継続性監査」,     status: active, samples: {pass: [], fail: []}, unconfirmed: []}
+  - {id: SR-03, domain: writing, text: 話し方がその人物のものである,                            severity: must_fix, severity_confirmed: false, check: {by: judge, with: 却下専用の審査役},                   source: 装備層の「声データ」,       status: draft,  samples: {pass: [], fail: []}, unconfirmed: []}

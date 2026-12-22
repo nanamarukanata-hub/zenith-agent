@@ -1,0 +1,34 @@
+# 動作の数値（正本）。origin が「設計値」のものは、この設計で新しく決めた数値で、運用して変えてよい。
+# origin が「資料」のものは、添付資料にある値をそのまま採用したもの。
+limits:
+  - {id: K-01, name: 停止の猶予, key: stop_grace_seconds,        value: 5,     unit: 秒,     origin: 設計値, why: SIGTERM を受けた搭乗者が書きかけを閉じる時間}
+  - {id: K-02, name: 停止が終わるまでの上限, key: stop_deadline_seconds,     value: 10,    unit: 秒,     origin: 設計値, why: 人が「止まった」と感じられる長さ。猶予5秒に、強制終了と確認の分を足した}
+  - {id: K-03, name: 出力の保存上限, key: stream_cap_mib,            value: 16,    unit: MiB,    origin: 設計値, why: 1段の標準出力・標準エラーそれぞれの保存上限。暴走した出力でディスクを埋めない}
+  - {id: K-04, name: 書く段の時間予算, key: stage_wall_seconds_write,  value: 1800,  unit: 秒,     origin: 設計値, why: 書き手の段の時間予算。実績が10段たまったら実測で見直す}
+  - {id: K-05, name: 読む段の時間予算, key: stage_wall_seconds_read,   value: 600,   unit: 秒,     origin: 設計値, why: 読むだけの段の時間予算。見直しは同上}
+  - {id: K-06, name: 暴走とみなす同じ失敗の連続, key: runaway_same_failure,      value: 2,     unit: 回,     origin: 設計値, why: 同じ分類・同じ理由が続けて2回出たら、暴走として止める}
+  - {id: K-07, name: 生ログの保存期間, key: raw_log_days,              value: 14,    unit: 日,     origin: 設計値, why: 伏せ字前の生ログを残す期間。監査の記録と伏せ字済みログは消さない}
+  - {id: K-08, name: 搭乗証の期限, key: card_valid_days,           value: 30,    unit: 日,     origin: 設計値, why: 搭乗証の期限。席の版が変わったら期限前でも失効}
+  - {id: K-09, name: 常設承認の期限, key: standing_approval_days,    value: 30,    unit: 日,     origin: 設計値, why: 搭乗証と同じ周期で見直す}
+  - {id: K-10, name: 承認コードの発行本数, key: approval_codes_per_batch,  value: 20,    unit: 本,     origin: 設計値, why: 出し直しを頻繁にさせない本数。使い切る前でも出し直せる}
+  - {id: K-11, name: planner 修理の合格回数, key: planner_consecutive_pass,  value: 3,     unit: 回,     origin: 設計値, why: 偶然の1回で直ったとみなさないため}
+  - {id: K-12, name: 校正標本・標準質問の件数, key: labelled_samples,          value: 20,    unit: 件,     origin: 設計値, why: 審査役の校正標本と、領域ごとの標準質問の数。1件の誤りがちょうど許容差 0.05 になる最小の件数}
+  - {id: K-13, name: 検索の言い換えの上限, key: query_expansion_max,       value: 8,     unit: 語,     origin: 設計値, why: 広げすぎると候補が散り、費用も増える}
+  - {id: K-14, name: 検索の候補数, key: search_candidates,         value: 20,    unit: 件,     origin: 設計値, why: 言い換え1語ごとに拾う上限。8語でも候補が読み切れる量に収まる}
+  - {id: K-15, name: 検索の採用数, key: search_final,              value: 10,    unit: 件,     origin: 設計値, why: パケットの長さを抑える}
+  - {id: K-16, name: 順位を足し合わせる定数, key: rank_fusion_constant,      value: 60,    unit: "",     origin: 設計値, why: 複数の順位を足し合わせる式で、一般によく使われる値}
+  - {id: K-17, name: RP 状態の確定間隔, key: rp_state_commit_turns,     value: 10,    unit: ターン, origin: 設計値, why: 食い違いが広がる前に気づける短さと、手間の釣り合い}
+  - {id: K-18, name: 入れ替え試験の系統数, key: swap_test_families,        value: 3,     unit: 系統,   origin: 設計値, why: 作り手・異議役・審査役を別系統にするのに要る最小の数}
+  - {id: K-19, name: 旧環境の保管期間, key: old_tree_keep_days,        value: 30,    unit: 日,     origin: 設計値, why: 1か月動かして問題が無ければ、要らないとみなす}
+  - {id: K-20, name: 復元訓練の間隔, key: restore_drill_days,        value: 30,    unit: 日,     origin: 設計値, why: 搭乗証・常設承認の見直しと周期をそろえる}
+  - {id: K-21, name: 差し戻しの上限, key: max_rework_loops,          value: 3,     unit: 回,     origin: 資料,   why: 停止フック関門の設計にある「最大3ループ」を、差し戻し全般の上限に採用}
+  - {id: K-22, name: レビューの上限, key: max_review_rounds,         value: 2,     unit: 周,     origin: 資料,   why: COUNCIL 下書きの「レビューは最大2周」}
+  - {id: K-23, name: 自動再試行の上限, key: max_auto_retries,          value: 2,     unit: 回,     origin: 資料,   why: scheduler の既定。対象は終了コード 20 だけに変える}
+  - {id: K-24, name: 任意の指摘の上限, key: optional_findings_max,     value: 5,     unit: 件,     origin: 資料,   why: REVIEW 規律の Nit（最大5）}
+  - {id: K-25, name: 差し戻し文の長さ, key: feedback_tail_lines,       value: 80,    unit: 行,     origin: 資料,   why: 差し戻し文に付ける出力の末尾。8000字までの上限も同じ}
+  - {id: K-26, name: 許容差, key: score_tolerance,           value: 0.05,  unit: "",     origin: 資料,   why: compare_gate.py の許容差。評価・校正・検索の比較をすべてこの値にそろえる}
+  - {id: K-27, name: 軽い仕事の並列数, key: light_parallel,            value: 4,     unit: 並列,   origin: 資料,   why: zeyin-light}
+  - {id: K-28, name: 重い仕事の並列数, key: heavy_parallel,            value: 1,     unit: 並列,   origin: 資料,   why: zeyin-heavy}
+  - {id: K-29, name: Drive パックの分割単位, key: drive_split_bytes,         value: 90000, unit: バイト, origin: 資料,   why: Drive パックの分割単位}
+  - {id: K-30, name: 抜き取りの件数, key: spot_check_items,          value: 3,     unit: 件,     origin: 設計値, why: 取り違えに気づける最小限。受領証の抜き取りと、初めて乗る搭乗者への確認に使う}
+  - {id: K-31, name: 退避の間隔, key: backup_interval_days,      value: 1,     unit: 日,     origin: 設計値, why: VM が壊れたときに失うのを、最大1日分に抑える}

@@ -1,0 +1,5 @@
+# 壊してはいけない稼働系。実体（パス・名前の形）はこの機械だけの一覧 ZEYIN_HOME/protected.yaml に書く（公開しない）。
+# その一覧に1件でも書くと、下の仮置きは外れる。守る物が無い機械では、match: {paths: []} の1件を書く。
+# match が空の項目が残る間、R-017 により使い捨てリポジトリ以外では実行できない。
+protected:
+  - {id: local, name: この機械の稼働系, match: null, unconfirmed: [match], placeholder: true}
