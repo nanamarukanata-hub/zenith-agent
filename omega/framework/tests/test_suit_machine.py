@@ -22,8 +22,8 @@ from suit_support import SuitCase
 from omega_agent_tools.engine import paths
 from omega_agent_tools.engine.ledger import Ledger
 from omega_agent_tools.engine.run import load
-from omega_agent_tools.govern import policy
-from omega_agent_tools.supply import backup, env, services
+from omega_agent_tools.govern import policy, runbooks
+from omega_agent_tools.supply import backup, env, rebuild, selfcheck, services
 
 HERE = f"{platform.system().lower()}-{platform.machine()}"
 ROOT = str(Path(__file__).resolve().parents[1])
@@ -202,6 +202,12 @@ class 作業環境の権限(SuitCase):
         preview = self.cli("env", "capture")
         self.assertEqual(json.loads(preview.stdout)["outcome"], "preview", "予行は誰でも見られる")
 
+    def test_作り直しは出どころ不明を断る(self):
+        refused = self.cli("env", "rebuild", "--execute")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("R-043", refused.stdout + refused.stderr)
+        self.assertEqual([e for e in Ledger().events() if e["type"] == "machine.changed"], [])
+
 
 class 復元(SuitCase):
     def tar(self, entries) -> tarfile.TarFile:
@@ -238,7 +244,7 @@ class 復元(SuitCase):
             restic.assert_not_called()
         self.assertEqual((full / "x").read_text(), "x")
 
-    def test_取り出した台帳を確かめる(self):
+    def test_別の機械の退避を_引数の置き場から取り出して台帳を確かめる(self):
         ledger = Ledger()
         with ledger.tx():
             ledger.event("governance.changed", ref=("rule", "R-1"), outcome="active", principal="owner")
@@ -246,22 +252,132 @@ class 復元(SuitCase):
         (stage / "backup-staging").mkdir(parents=True)
         ledger.snapshot(stage / "backup-staging" / "ledger.db")
         (stage / "environment.yaml").write_text("schema: zeyin/env@1\n")
-        (paths.home() / "backup.yaml").write_text(yaml.safe_dump({"repo": str(self.tmp / "r"), "password_file": str(self.tmp / "p")}))
-        prefix = str(paths.home()).lstrip("/")
+        source = "/srv/old-machine/zeyin-home"  # 退避した機械の置き場。今の ZEYIN_HOME とは違う
+        prefix, seen = source.lstrip("/"), []
 
         def dump(cfg, *args):
+            seen.append((cfg["repo"], args[0]))
+            if args[0] == "snapshots":
+                return json.dumps([{"id": "aa11", "short_id": "aa11", "time": "2026-12-01T00:00:00Z", "paths": ["/old"]},
+                                   {"id": "bb22", "short_id": "bb22", "time": "2026-12-22T00:00:00Z", "paths": [source]}])
+            self.assertEqual(args[-1], source)
             with tarfile.open(args[args.index("--target") + 1], "w") as t:
                 for p in stage.rglob("*"):
                     t.add(p, arcname=f"{prefix}/{p.relative_to(stage)}", recursive=False)
             return ""
 
+        self.assertFalse((paths.home() / "backup.yaml").exists(), "まっさらな機械には backup.yaml が無い")
+        with self.assertRaises(backup.BackupError):
+            backup.restore(self.tmp / "restored", repo=str(self.tmp / "r"))
         with mock.patch.object(backup, "_restic", side_effect=dump):
-            got = backup.restore(self.tmp / "restored")
+            got = backup.restore(self.tmp / "restored", repo=str(self.tmp / "r"), password_file=str(self.tmp / "p"))
         self.assertTrue(got["ok"], got)
+        self.assertEqual((got["source"], seen[0]), (source, (str(self.tmp / "r"), "snapshots")))
+        self.assertIn("env rebuild", got["next"])
         self.assertEqual((got["ledger"]["integrity"], got["ledger"]["chain"]), (True, True))
         self.assertTrue((self.tmp / "restored/ledger.db").is_file())
         self.assertTrue((self.tmp / "restored/environment.yaml").is_file())
         self.assertFalse((self.tmp / "restored/backup-staging").exists())
+
+
+class 作り直し(SuitCase):
+    """退避から戻した置き場で、台帳→目録→計画→入れる→照合→常駐→点検 を流し、最初に落ちた段で止まる。"""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = []
+        self.plan = {"plan_digest": "d1", "actions": [{"id": "x", "version": "1", "to": "/t"}], "blocked": [], "tools": [], "system": []}
+        self.patches = [mock.patch.object(env, "manifest", return_value={"tools": [{"id": "x", "required": True, "bin": [{"name": "pueued"}]}]}),
+                        mock.patch.object(env, "plan", side_effect=lambda only=None: self.plan),
+                        mock.patch.object(env, "verify", return_value={"ok": True, "bad": [], "optional_missing": []}),
+                        mock.patch.object(env, "apply", side_effect=self.apply),
+                        mock.patch.object(services, "ensure", side_effect=self.ensure),
+                        mock.patch.object(selfcheck, "run", return_value={"ok": True, "rows": [{"check": "a", "state": "合格", "problems": []}]})]
+        for p in self.patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.failed, self.running = None, False
+
+    def apply(self, digest, only=None, say=None):
+        self.calls.append(("apply", digest))
+        return {"id": "J1", "done": [] if self.failed else ["x"], "failed": self.failed, "left": [], "blocked": []}
+
+    def ensure(self, execute=False):
+        self.calls.append(("ensure", execute))
+        return {"did": "started" if execute else "preview", "before": {}, "after": {"pid": 7}, "would_remove": []} if not self.running else {"did": "nothing", "before": {}, "after": {}}
+
+    def steps(self, got):
+        return [(r["step"], r["state"]) for r in got["rows"]]
+
+    def test_予行は何も入れず起こさない(self):
+        changes = []
+        got = rebuild.rebuild(execute=False, on_change=lambda *x: changes.append(x))
+        self.assertTrue(got["ok"], got)
+        self.assertEqual(self.steps(got), [("ledger", "ok"), ("manifest", "ok"), ("plan", "ok"), ("apply", "would"), ("verify", "would"), ("service", "would"), ("selfcheck", "ok")])
+        self.assertEqual((self.calls, changes), ([("ensure", False)], []))
+
+    def test_予行の番号で入れ_常駐を起こし_変更を記録する(self):
+        changes, ledger = [], Ledger()
+
+        def record(ref, outcome):  # 本物の台帳に書いて、契約（object.sha256 は64桁か null）に通ることも確かめる
+            changes.append((ref, outcome))
+            with ledger.tx():
+                ledger.event("machine.changed", ref=ref, outcome=outcome, principal="pilot")
+        got = rebuild.rebuild(execute=True, on_change=record)
+        self.assertTrue(got["ok"], got)
+        self.assertEqual(self.calls, [("apply", "d1"), ("ensure", True)])
+        self.assertEqual(changes, [(("environment", "J1"), "applied"), (("service", "pueued"), "started")])
+        self.assertEqual(got["rollback"], "zeyin env rollback J1 --execute")
+
+    def test_動いている常駐はそのまま(self):
+        self.running = True
+        got = rebuild.rebuild(execute=False)
+        self.assertTrue(got["ok"], got)
+        self.assertIn(("service", "ok"), self.steps(got))
+
+    def test_入れるのに落ちたら止まり_戻し方を出す(self):
+        self.failed = {"id": "x", "why": "壊れた"}
+        got = rebuild.rebuild(execute=True)
+        self.assertEqual((got["ok"], got["stopped_at"], got["class"]), (False, "apply", "SPAWN_FAILED"))
+        self.assertEqual(self.steps(got)[-1], ("apply", "fail"))
+        self.assertNotIn(("ensure", True), self.calls, "落ちた後の段は流さない")
+        self.assertEqual(got["rollback"], "zeyin env rollback J1 --execute")
+
+    def test_必須の道具が入れられないなら入れる前に止まる(self):
+        self.plan = {**self.plan, "blocked": [{"id": "x", "why": "保管庫に無い"}]}
+        got = rebuild.rebuild(execute=True)
+        self.assertEqual((got["stopped_at"], self.calls), ("plan", []))
+        self.assertIn("保管庫に無い", got["rows"][-1]["detail"])
+
+    def test_壊れた台帳の上には作り直さない(self):
+        Ledger().close()
+        with mock.patch.object(backup, "_prove", return_value={"integrity": True, "chain": False, "events": 3, "problems": ["鎖が切れている"]}):
+            got = rebuild.rebuild(execute=True)
+        self.assertEqual((got["stopped_at"], got["class"], self.calls), ("ledger", "CONTRACT_VIOLATION", []))
+
+
+class 手順書(SuitCase):
+    def test_7本そろい_どれも4項目を持つ(self):
+        self.assertEqual(runbooks.names(), ["audit", "auth", "dist", "quota", "restore", "secret", "stop"])
+        self.assertEqual(runbooks.problems(), [])
+
+    def test_落ちた命令と失敗の種類から手順書を出す(self):
+        self.assertEqual(runbooks.for_failure("run", [{"class": "AUTH_EXPIRED"}], 75), ["auth"])
+        self.assertEqual(runbooks.for_failure("env rebuild", [{"class": "SPAWN_FAILED"}], 1), ["restore"])
+        self.assertEqual(runbooks.for_failure("stop", [{"class": "STOP_UNCONFIRMED"}], 70), ["stop"])
+        self.assertEqual(runbooks.for_failure("env rebuild", [], 0), [], "合格の時は出さない")
+        self.assertEqual(runbooks.for_failure("environment", [], 1), [], "名前の頭が同じだけの命令には出さない")
+        self.assertIn("## 最初の1手", runbooks.read("AUTH_EXPIRED"))
+        with self.assertRaises(runbooks.RunbookError):
+            runbooks.read("SPAWN_FAILED")
+
+    def test_命令から引け_無い名前は使い方の誤り(self):
+        run = lambda *argv: subprocess.run([sys.executable, "-m", "omega_agent_tools.ui.cli", *argv, "--json"], capture_output=True, text=True, cwd=self.tmp,
+                                          env=os.environ | {"PYTHONPATH": ROOT}, stdin=subprocess.DEVNULL)
+        got = json.loads(run("runbook", "restore").stdout)
+        self.assertIn("env rebuild", got["result"]["text"])
+        self.assertEqual(len(json.loads(run("runbook").stdout)["result"]), 7)
+        self.assertEqual(run("runbook", "nope").returncode, 64)
 
 
 class 常駐(SuitCase):

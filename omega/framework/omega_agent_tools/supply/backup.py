@@ -1,6 +1,7 @@
 """退避。ledger.db は動いているファイルを写さず、整合の取れた写しを作ってから Restic に渡す。設定は ZEYIN_HOME/backup.yaml。"""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sqlite3
@@ -89,14 +90,29 @@ def _members(tar, prefix: str):
         yield m
 
 
-def restore(to: Path, snapshot: str = "latest") -> dict:
+def _source(cfg, snapshot: str) -> str:
+    """退避した時の ZEYIN_HOME の場所。別の機械（別のユーザー名）では今の ZEYIN_HOME と違うので、退避の記録から読む。"""
+    snaps = json.loads(_restic(cfg, "snapshots", "--json", "--tag", "zeyin") or "[]")
+    if snapshot == "latest":
+        pick = max(snaps, key=lambda x: x.get("time", ""), default=None)
+    else:
+        pick = next((x for x in snaps if x.get("id", "").startswith(snapshot) or x.get("short_id") == snapshot), None)
+    if not pick or not pick.get("paths"):
+        raise BackupError(f"退避 {snapshot} が見つからない（印 zeyin の退避 {len(snaps)} 件）")
+    return pick["paths"][0]
+
+
+def restore(to: Path, snapshot: str = "latest", repo: str | None = None, password_file: str | None = None) -> dict:
     """最新（か指定）の退避から、ZEYIN_HOME を新しいフォルダへ戻す。今の ZEYIN_HOME にも既存のフォルダにも書かない。
 
     戻したあと、台帳の写し（backup-staging/ledger.db）を ledger.db に置き、整合と監査の鎖を確かめる。
-    次に ZEYIN_HOME をそこへ向けて zeyin env plan を流せば、目録と保管庫から道具まで作り直せる。
+    次に ZEYIN_HOME をそこへ向けて zeyin env rebuild を流せば、目録と保管庫から道具まで作り直せる。
+    まっさらな機械では backup.yaml がまだ無いので、repo と password_file を引数で渡す。
     """
     import tarfile
-    cfg, to = config(), Path(to).expanduser().absolute()
+    if bool(repo) != bool(password_file):
+        raise BackupError("repo と password_file は2つ一緒に渡す")
+    cfg, to = ({"repo": repo, "password_file": password_file} if repo else config()), Path(to).expanduser().absolute()
     if to.exists() and any(to.iterdir()):
         raise BackupError(f"戻し先が空ではない。上書きはしない: {to}")
     if to == home() or home() in to.parents:
@@ -104,8 +120,9 @@ def restore(to: Path, snapshot: str = "latest") -> dict:
     to.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(prefix="zeyin-restore-", dir=to.parent) as tmp:
         archive = Path(tmp) / "home.tar"
-        _restic(cfg, "dump", "--tag", "zeyin", "--archive", "tar", "--target", str(archive), snapshot, str(home()))
-        prefix = str(home()).lstrip("/")
+        source = _source(cfg, snapshot)
+        _restic(cfg, "dump", "--tag", "zeyin", "--archive", "tar", "--target", str(archive), snapshot, source)
+        prefix = source.lstrip("/")
         with tarfile.open(archive) as tar:
             members = list(_members(tar, prefix))
             kw = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
@@ -118,5 +135,5 @@ def restore(to: Path, snapshot: str = "latest") -> dict:
         proof = _prove(to / "ledger.db")
     files = sum(1 for p in to.rglob("*") if p.is_file())
     ok = bool(proof and proof["integrity"] and proof["chain"])
-    return {"ok": ok, "to": str(to), "snapshot": snapshot, "files": files, "ledger": proof,
-            "next": f"ZEYIN_HOME={to} zeyin env plan", "note": "" if proof else "退避に台帳の写しが無い"}
+    return {"ok": ok, "to": str(to), "snapshot": snapshot, "source": source, "files": files, "ledger": proof,
+            "next": f"ZEYIN_HOME={to} zeyin env rebuild", "note": "" if proof else "退避に台帳の写しが無い"}

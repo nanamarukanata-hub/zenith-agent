@@ -1,5 +1,17 @@
 # ZEYIN Agent changelog
 
+## 0.22.0 — 2026-12-23
+
+Rebuild a machine from a backup in one command, see where every distribution target stands, and deliver to the automatic ones.
+
+- `zeyin env rebuild [--execute]` rebuilds a machine from a restored `ZEYIN_HOME` in one command: ledger check, manifest, plan, install, verify, scheduler, selfcheck. It stops at the first failing step, refuses to build on a ledger whose integrity or audit chain is broken, stops before installing when a required tool cannot be installed, and prints the rollback command when an install fails. Each change writes `machine.changed`.
+- `zeyin runbook [name | FAILURE_CLASS]` shows the seven runbooks (stuck stop, expired login, quota, audit mismatch, leaked secret, machine restore, distribution rollback). When a command fails, the matching runbook is added to its next steps, chosen from the failure class (`AUTH_EXPIRED` → auth) or the command (`env rebuild` → restore). `selfcheck` checks that all seven exist and each has its four sections.
+- `zeyin dist status` shows every distribution target with its newest bundle, last check and last receipt, and exits 1 while any target has no state. A receipt is never shown as a match; a check against an older bundle is shown as stale.
+- `zeyin dist check [--target T]` compares the canonical skills with the deployed copy for every directly readable target, hash by hash, without copying anything, and records the result. `targets.yaml` takes `source`, `deployed` and `vessel` for this.
+- `zeyin dist deliver --target T [--execute]` adds missing skills and replaces differing ones on an automatic target. Extra skills on the target are listed, never removed. Every skill to be delivered goes through the leak guard first, and flagged skills are held back and listed. Replaced skills are kept, and `zeyin dist rollback ID --execute` undoes a delivery (skills changed since are left alone). Both are `machine.install` actions and write `machine.changed`.
+- Fixed before release: audit records whose third reference field was not a hash were refused by the contract after the change had been made. Rebuild and delivery now pass references the ledger accepts, and the tests write them to a real ledger.
+- `zeyin backup restore` takes `--repo` and `--password-file`, so a fresh machine with no `backup.yaml` can restore. The source path is read from the snapshot, so a backup taken under another user name restores too.
+
 ## 0.21.0 — 2026-12-22
 
 `zeyin env` can now write down a whole machine and build it again.

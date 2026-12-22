@@ -45,10 +45,20 @@ zeyin env capture --keep --execute   # ~/.zeyin-agent/environment.yaml に足し
 ```sh
 zeyin backup                                        # ~/.zeyin-agent を Restic へ退避し、台帳を取り出して確かめる
 zeyin backup restore --to ~/zeyin-restored --execute # 新しいフォルダへ戻す。既存のフォルダには書かない
-ZEYIN_HOME=~/zeyin-restored zeyin env plan          # 目録と保管庫から、道具まで作り直す差を見る
+ZEYIN_HOME=~/zeyin-restored zeyin env rebuild       # 予行。台帳→目録→計画→入れる→照合→常駐→点検 の各段で何をするかを見る
+ZEYIN_HOME=~/zeyin-restored zeyin env rebuild --execute
 ```
 
-退避には `environment.yaml` と保管庫が入るので、配布元の無い実行ファイルも戻せる。戻した台帳は、整合と監査の鎖を確かめてから使う。
+まっさらな機械では、`install.sh` で `zeyin` を入れてから、置き場と合言葉のファイルを引数で渡す（`backup.yaml` はまだ無いので）。
+
+```sh
+zeyin backup restore --to ~/.zeyin-agent.restored --repo <Restic の置き場> --password-file <合言葉のファイル> --execute
+ZEYIN_HOME=~/.zeyin-agent.restored zeyin env rebuild --execute
+```
+
+退避には `environment.yaml` と保管庫が入るので、配布元の無い実行ファイルも戻せる。戻す元の場所は退避の記録から読むので、ユーザー名の違う機械でも戻せる。
+
+`env rebuild` は最初に落ちた段で止まる。台帳の整合か監査の鎖が壊れていれば、その上には作り直さない。必須の道具が入れられない（保管庫に無い・配布元に届かない）なら、入れる前に止まる。入れる途中で落ちたら、記録の番号と戻す命令（`zeyin env rollback <番号> --execute`）を出す。終了コードは 0（作り直した・予行で問題なし）、1（段が落ちた）、70（入れる途中で落ちた）。
 
 ### 常駐
 
@@ -59,7 +69,7 @@ zeyin env service --execute   # 古い番号ファイルとソケットを片付
 
 起動時の復旧からは `zeyin env service --execute` を1行呼ぶ。
 
-`env apply`・`env rollback`・`env capture --execute`・`env service --execute`・`backup restore --execute` は、作業環境を変える操作（`machine.install`）。
+`env apply`・`env rollback`・`env capture --execute`・`env service --execute`・`env rebuild --execute`・`backup restore --execute` は、作業環境を変える操作（`machine.install`）。
 出どころの分からない依頼（端末でも `ZEYIN_PRINCIPAL` でもない）は断り（R-043）、本人と搭乗者だけが動かせる（R-044）。どれも台帳に `machine.changed` を残す。
 
 ## この機械だけの設定

@@ -86,7 +86,8 @@ def _env_manifest() -> list[str]:
 
 def _docs() -> list[str]:
     need = ["harness/PILOT.md"] + [f"seats/roles/{r}.md" for r in ("planner", "implementer", "reviewer", "continuity", "writer", "editor", "sources", "synthesis", "fact-check", "partner")]
-    return [f"無い: {n}" for n in need if not (suit_root() / n).is_file()]
+    from ..govern import runbooks
+    return [f"無い: {n}" for n in need if not (suit_root() / n).is_file()] + runbooks.problems()
 
 
 CHECKS = (

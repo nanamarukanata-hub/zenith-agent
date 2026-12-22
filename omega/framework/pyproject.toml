@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omega-agent-tools"
-version = "0.21.0"
+version = "0.22.0"
 description = "ZEYIN Agent: a CLI suit any coding or writing AI can board. Preview first, evidence before acceptance, stop that is verified."
 readme = "README.md"
 requires-python = ">=3.10"
