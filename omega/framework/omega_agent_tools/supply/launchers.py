@@ -20,9 +20,12 @@ def table() -> dict[str, str]:
     if not path.exists():
         raise env.EnvError("ZEYIN_HOME/launchers.yaml が無い")
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict) or not data:
+        raise env.EnvError("起動子の表が空か、形式が違う")
     out = {k: os.path.expanduser(str(v)) for k, v in data.items()}
     for name, to in out.items():
-        if "/" in name or not os.path.isabs(to) or not os.access(to, os.X_OK):
+        if (not isinstance(name, str) or not name or name in (".", "..") or "/" in name
+                or not os.path.isabs(to) or not Path(to).is_file() or not os.access(to, os.X_OK)):
             raise env.EnvError(f"行き先が正しくない: {name}")
     return out
 
@@ -34,7 +37,9 @@ def _now(path: Path):
 def plan() -> dict:
     from ..govern import audit
     rows = [{"name": n, "from": _now(env.bin_dir() / n), "to": to, "change": _now(env.bin_dir() / n) != f"link:{to}"} for n, to in table().items()]
-    body = {"schema": "zeyin.launchers", "rows": rows}
+    for row in rows:
+        row["target_sha256"] = env.sha256(Path(row["to"]))
+    body = {"schema": "zeyin.launchers", "bin": str(env.bin_dir().resolve()), "rows": rows}
     return {**body, "plan_digest": audit.digest(body)}
 
 
@@ -56,7 +61,7 @@ def switch(expect: str, running: list[str]) -> dict:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     folder = env.journal(stamp)
     folder.mkdir(parents=True, mode=0o700)
-    log = {"id": stamp, "plan_digest": expect, "swaps": [], "done": [], "failed": None}
+    log = {"kind": "launchers", "id": stamp, "plan_digest": expect, "swaps": [], "done": [], "failed": None}
     try:
         for r in planned["rows"]:
             if r["change"]:

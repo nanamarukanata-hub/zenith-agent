@@ -808,7 +808,7 @@ def cmd_env(a) -> Out:
         if not a.id or not a.execute:
             raise Usage("戻す記録の番号と --execute を付ける")
         gate = machine_gate("作業環境を戻すこと")
-        got = env.rollback(a.id)
+        got = env.rollback(a.id, environment_only=True)
         machine_event(gate, ("environment", a.id, audit.digest(got)), "rolled_back")
         return Out(got, exit=0 if not got["changed_since"] else 1, outcome="rolled_back", text=f"戻した {len(got['restored'])}・替えたあとに変わっていて触らなかった {len(got['changed_since'])}")
     if not a.execute or not a.expect_plan:
@@ -819,22 +819,58 @@ def cmd_env(a) -> Out:
     return Out(got, exit=0 if not got["failed"] else 70, outcome="applied" if not got["failed"] else "failed", text=f"入れた: {', '.join(got['done']) or 'なし'}\n記録: {got['id']}（戻す: zeyin env rollback {got['id']} --execute）" + (f"\n{P('bad', '止まった')}: {got['failed']['id']} {got['failed']['why']}" if got["failed"] else ""))
 
 
+def _cutover_clear(ledger):
+    if not stop.closed():
+        raise PermissionError("起動子を替える前に、全体停止で新規受付を閉じる")
+    if ledger.one("SELECT id FROM runs WHERE state IN ('running','judging') LIMIT 1"):
+        raise PermissionError("実行中の仕事があるため切り替えられない")
+    if stop.groups() or stop.unwatched():
+        raise PermissionError("子プロセスの停止を確認できない")
+
+
 def cmd_launchers(a) -> Out:
     from ..supply import env, launchers
-    if a.what == "restore":
+    restoring = a.what == "restore"
+    if restoring:
         if not a.id or not a.execute:
             raise Usage("戻す記録の番号と --execute を付ける")
-        got = env.rollback(a.id)
-        return Out(got, exit=0 if not got["changed_since"] else 1, outcome="rolled_back", text=f"戻した: {len(got['restored'])} 本")
-    p = launchers.plan()
-    if a.what == "plan" or not a.execute:
-        return Out(p, outcome="preview", text=table([[r["name"], r["from"], r["to"], "替える" if r["change"] else "そのまま"] for r in p["rows"]], ["起動子", "いま", "行き先", ""]) + f"\n番号  {p['plan_digest']}")
-    owner_only()
+        owner_only()
+        record = env.read_journal(a.id)
+        if record.get("kind") == "environment" or any(Path(s["link"]).parent != env.bin_dir() for s in record["swaps"]):
+            raise Usage("この入口の起動子の記録ではない")
+        scope, target = "launchers.restore/" + a.id, audit.digest(record)
+    else:
+        p = launchers.plan()
+        if a.what == "plan" or not a.execute:
+            return Out(p, outcome="preview", text=table([[r["name"], r["from"], r["to"], "替える" if r["change"] else "そのまま"] for r in p["rows"]], ["起動子", "いま", "行き先", ""]) + f"\n番号  {p['plan_digest']}")
+        owner_only()
+        scope, target = "launchers.switch", p["plan_digest"]
+        if a.expect_plan != target:
+            raise Usage("予行の番号と --expect-plan が一致しない")
     ledger = Ledger()
-    got = launchers.switch(a.expect_plan or "", [r["id"] for r in runs(ledger, 200) if r["phase"] in ("running", "judging")])
+    _cutover_clear(ledger)
+    if not a.paper or not a.signature:
+        paper = approval.request_strong("governance.edit", scope, target)
+        return Out({"paper": str(paper), "scope": scope, "digest": target}, exit=11, outcome="waiting",
+                   text=f"別の端末で署名し、同じ命令に --paper と --signature を付ける\n{paper}")
+    body = approval.grant(ledger, "governance.edit", scope, principal="owner", request_sha256=target,
+                          paper=Path(a.paper), signature=Path(a.signature))
+    ledger.consume(body["id"])
     with ledger.tx():
-        ledger.event("governance.changed", ref=("launchers", got["id"], p["plan_digest"]), outcome="failed" if got["failed"] else "switched", principal="owner")
-    return Out(got, exit=70 if got["failed"] else 0, outcome="failed" if got["failed"] else "switched", text=(f"全部戻した: {got['failed']['why']}" if got["failed"] else f"{len(got['swaps'])} 本を替えた") + f"\n記録: {got['id']}（戻す: zeyin launchers restore {got['id']} --execute）")
+        _cutover_clear(ledger)
+        if restoring:
+            got = env.rollback(a.id, expected=target)
+            outcome = "partial" if got["changed_since"] else "rolled_back"
+        else:
+            got = launchers.switch(target, [])
+            outcome = "failed" if got["failed"] else "switched"
+        ledger.event("governance.changed", ref=("launchers", got["id"], target), outcome=outcome, principal="owner",
+                     authority={"decision": "allow", "rule": "R-023", "approval": body["id"]})
+    if restoring:
+        return Out(got, exit=1 if got["changed_since"] else 0, outcome=outcome,
+                   text=f"戻した {len(got['restored'])} 本・変更があり触らなかった {len(got['changed_since'])} 本")
+    message = f"切替失敗: {got['failed']['why']}。復元結果を記録で確認" if got["failed"] else f"{len(got['swaps'])} 本を替えた"
+    return Out(got, exit=70 if got["failed"] else 0, outcome=outcome, text=f"{message}\n記録: {got['id']}（戻す: zeyin launchers restore {got['id']} --execute）")
 
 
 def cmd_backup(a) -> Out:
@@ -1121,7 +1157,7 @@ COMMANDS = {
     "doctor": ("調べる", "席の実体・版・搭乗証・期限と、機械の空きを見る", "", _args(), cmd_doctor, "0", "zeyin doctor", "env verify"),
     "env": ("構築", "作業環境を、目録どおりに作る・照合する・戻す・写し取る", "plan | apply --execute --expect-plan D | verify | rollback ID --execute | capture [--keep] [--execute] | service [--boot [--remove]] [--execute] | rebuild [--execute]",
             _args(arg("what", choices=["plan", "apply", "verify", "rollback", "capture", "service", "rebuild"]), arg("id", nargs="?"), arg("--only", action="append"), F("--execute"), arg("--expect-plan"), F("--keep"), F("--boot"), F("--remove")), cmd_env, "0  1 目録と違う  70 途中で止まった", "zeyin env plan", "doctor, launchers"),
-    "launchers": ("構築", "起動子をまとめて切り替える・戻す", "plan | switch --execute --expect-plan D | restore ID --execute", _args(arg("what", choices=["plan", "switch", "restore"]), arg("id", nargs="?"), F("--execute"), arg("--expect-plan")), cmd_launchers, "0  70 失敗して全部戻した", "zeyin launchers plan", "env"),
+    "launchers": ("構築", "起動子をまとめて切り替える・戻す", "plan | switch --execute --expect-plan D | restore ID --execute", _args(arg("what", choices=["plan", "switch", "restore"]), arg("id", nargs="?"), F("--execute"), arg("--expect-plan"), arg("--paper"), arg("--signature")), cmd_launchers, "0  11 署名待ち  70 切替失敗", "zeyin launchers plan", "env"),
     "backup": ("構築", "台帳と記録を退避し、復元して確かめる。退避から新しいフォルダへ戻す", "[run] | restore --to DIR [--snapshot ID] [--repo R --password-file F] --execute",
                _args(arg("what", nargs="?", default="run", choices=["run", "restore"]), arg("--to"), arg("--snapshot", default="latest"), arg("--repo"), arg("--password-file"), F("--execute")), cmd_backup,
                "0  70 復元できない", "zeyin backup", "audit, env"),

@@ -2,6 +2,8 @@
 
 ## 0.30.0
 
+- Launcher changes and restores require closed intake, no active runs or unconfirmed child processes, and an owner signature bound to the plan or journal. Target content hashes and the bin directory are part of each plan.
+
 - A planner can return a summary and lists of steps, files, tests and unknowns. The engine rejects structured operations and privilege fields before a handoff, including on resume.
 - The reading probe checks scoped retrieval with synthetic documents. Use `--plan` for a planner and `--research` for research evidence. Request all needed roles together when reissuing a card. Each flag adds a provider call.
 - Acceptance checks editing, planning and research against assigned roles. A missing assignment or old card leaves the check incomplete. An older provisional card cannot authorize a planner.

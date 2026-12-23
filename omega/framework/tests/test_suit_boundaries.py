@@ -103,3 +103,74 @@ class Boundaries(SuitCase):
         ctx = {"run_id": "probe", "stage_id": "evidence", "sha256": "0" * 64}
         for extra in ({"counter": "claim"}, {"claims": [None]}, {"unverified": [False]}, {"claims": [{"text": []}]}):
             self.assertEqual(gates.g1_claims(ctx, {**CLAIMS, **extra}, {})["result"], "unverifiable")
+
+    def test_A18_launcher_owner_and_target_binding(self):
+        import os
+        from types import SimpleNamespace
+        from omega_agent_tools.engine import stop
+        from omega_agent_tools.govern import approval
+        from omega_agent_tools.supply import launchers, env
+        from omega_agent_tools.ui import cli
+
+        target = self.tmp / "tool"
+        target.write_text("#!/bin/sh\necho one\n")
+        target.chmod(0o755)
+        (paths.home() / "launchers.yaml").write_text(json.dumps({"demo": str(target)}))
+        os.environ["ZEYIN_BIN"] = str(self.bin)
+        stop.global_flag().touch()
+        a = SimpleNamespace(what="switch", execute=True, expect_plan=launchers.plan()["plan_digest"],
+                            paper=None, signature=None, id=None)
+        os.environ["ZEYIN_PRINCIPAL"] = "pilot"
+        with self.assertRaises(PermissionError):
+            cli.cmd_launchers(a)
+        os.environ["ZEYIN_PRINCIPAL"] = "owner"
+        with mock.patch.object(stop, "groups", return_value=[]), mock.patch.object(approval, "_verify_signature"):
+            waiting = cli.cmd_launchers(a)
+            self.assertEqual(waiting.exit, 11)
+            self.assertFalse((self.bin / "demo").exists())
+            a.paper, a.signature = waiting.result["paper"], "simulated"
+            target.write_text("#!/bin/sh\necho two\n")
+            with self.assertRaises(cli.Usage):
+                cli.cmd_launchers(a)
+            a.expect_plan = launchers.plan()["plan_digest"]
+            with self.assertRaises(approval.Refused):
+                cli.cmd_launchers(a)
+            a.paper = None
+            a.paper = cli.cmd_launchers(a).result["paper"]
+            switched = cli.cmd_launchers(a)
+            self.assertEqual(switched.outcome, "switched")
+            self.assertEqual((self.bin / "demo").resolve(), target)
+            a.what, a.id = "restore", switched.result["id"]
+            with self.assertRaises(env.EnvError):
+                env.rollback(a.id, environment_only=True)
+            os.environ["ZEYIN_PRINCIPAL"] = "pilot"
+            with self.assertRaises(PermissionError):
+                cli.cmd_launchers(a)
+            os.environ["ZEYIN_PRINCIPAL"] = "owner"
+            with self.assertRaises(approval.Refused):
+                cli.cmd_launchers(a)
+            a.paper = None
+            a.paper = cli.cmd_launchers(a).result["paper"]
+            self.assertEqual(cli.cmd_launchers(a).outcome, "rolled_back")
+            self.assertFalse((self.bin / "demo").is_symlink())
+            actions = [e for e in self.ledger.events() if e["type"] == "governance.changed"]
+            self.assertEqual([e["outcome"] for e in actions], ["switched", "rolled_back"])
+            self.assertEqual(len({e["authority"]["approval"] for e in actions}), 2)
+
+    def test_A18_cutover_requires_closed_intake_and_all_runs_idle(self):
+        from omega_agent_tools.engine import stop
+        from omega_agent_tools.ui import cli
+        with self.assertRaises(PermissionError):
+            cli._cutover_clear(self.ledger)
+        stop.global_flag().touch()
+        with mock.patch.object(stop, "groups", return_value=[self.tmp]):
+            with self.assertRaises(PermissionError):
+                cli._cutover_clear(self.ledger)
+        with self.ledger.tx():
+            for i in range(202):
+                self.ledger.db.execute(
+                    "INSERT INTO runs (id, project, domain, template, state, body, created_at, updated_at) "
+                    "VALUES (?, 'demo', 'coding', 'team', ?, '{}', '', '')", (str(i), "running" if not i else "passed"))
+        with mock.patch.object(stop, "groups", return_value=[]):
+            with self.assertRaisesRegex(PermissionError, "実行中"):
+                cli._cutover_clear(self.ledger)
