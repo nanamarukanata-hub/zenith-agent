@@ -158,3 +158,20 @@ class Decisions(SuitCase):
     def test_domain_refused_before_read(self):
         with self.assertRaises(run.Halt):
             run.sources_for({"sources": [{"path": "absent.txt", "data_class": "writing"}]}, "coding")
+
+    def test_gate_tamper_before_review(self):
+        self.ready()
+        row = self.ledger.one("SELECT n,body FROM verdicts WHERE gate='G2'")
+        data = json.loads(row["body"])
+        data["judge"]["name"] = "replacement"
+        self.ledger.db.execute("UPDATE verdicts SET body=? WHERE n=?", (json.dumps(data), row["n"]))
+        with self.assertRaises(Conflict):
+            self.review()
+
+    def test_version_and_stop_target(self):
+        from omega_agent_tools import __version__
+        from omega_agent_tools.supply import release
+        self.assertEqual(__version__, release.current())
+        self.assertEqual(cli.call("status", []).result["version"], __version__)
+        with self.assertRaises(ValueError):
+            stop.stop("../")

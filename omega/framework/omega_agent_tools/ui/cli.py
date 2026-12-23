@@ -254,15 +254,19 @@ def cmd_status(a) -> Out:
         distribution = None
     held = [(n, seats.card(s), seats.expiring(s)) for n, s in seats.all_seats().items()]
     left = stop.groups()
+    declared, installed = release.declared(), release.installed()
+    version_state = ("differs" if declared != installed else "ok") if declared and installed else "unknown"
     data = {"closed": stop.closed(), "active": [{"id": r["id"], "phase": r["phase"]} for r in active], "awaiting_owner": [r["id"] for r in ready],
             "decisions": ready, "approval_waiting": approvals, "unresolved_effects": pending,
-            "distribution": distribution, "version": release.current(), "effect_unknown": unknown, "children": len(left),
+            "distribution": distribution, "version": release.current(),
+            "versions": {"declared": declared, "installed": installed, "comparison": version_state}, "effect_unknown": unknown, "children": len(left),
             "seats": [{"seat": n, "card": c[0], "why": c[2], "expires": e, "card_expires": (c[1] or {}).get("expires_at")} for n, c, e in held], "protected_ready": protected.ready(), "audit": ledger.verify(audit.Checkpoints())}
     from ..supply import watch
     data["watch"] = seen = watch.last()
     waiting = ", ".join(f"{r['gate']} {r['id']}" for r in ready)
     drift = "未確認" if distribution is None else "、".join(f"{r['id']} {r['state']}" for r in distribution if r["state"] != "一致") or "全件一致"
-    lines = [f"ZEYIN Agent {data['version']}", f"受付      {'[全体停止中]' if data['closed'] else '開いている'}", f"動作中    {len(active)} 件" + "".join(f"\n  {r['id']}  {P.state(r['phase'])}" for r in active),
+    lines = [f"ZEYIN Agent {data['version']}  宣言 {declared or '未確認'}  導入 {installed or '未確認'}  "
+             + (P.state(version_state) if version_state != "unknown" else "[比較不能]"), f"受付      {'[全体停止中]' if data['closed'] else '開いている'}", f"動作中    {len(active)} 件" + "".join(f"\n  {r['id']}  {P.state(r['phase'])}" for r in active),
              f"承認待ち  {', '.join(approvals) or 'なし'}", f"採否待ち  {waiting or 'なし'}", f"配布      {drift}", f"結果不明  {P('bad', ', '.join(e['id'] for e in pending)) if unknown else 'なし'}", f"監査      {'問題なし' if not data['audit'] else '; '.join(data['audit'])}",
              "見張り    " + ("まだ動いていない" if seen is None else f"{seen['age_min']} 分前" + (P("bad", "（古い。時計が止まっている）") if seen["stale"] else "") + "・" + (P("bad", "失敗 " + ", ".join(seen["bad"])) if seen["bad"] else "失敗なし") + f"・注意 {seen['warns']}"), "",
              table([[n, P.state(c[0]), c[2], ((c[1] or {}).get("expires_at") or "—")[:10], e or "—"] for n, c, e in held], ["席", "搭乗証", "理由", "搭乗期限", "認証期限間近"])]

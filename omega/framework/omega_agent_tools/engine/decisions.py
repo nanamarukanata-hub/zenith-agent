@@ -32,6 +32,13 @@ def eligible(ledger, cand):
             v["result"] != "pass" or not v["binding"] or v["run_id"] != rid
             or v["subject_sha256"] != body["content_sha256"] for v in vs):
         raise Conflict("G0〜G2 の合格記録が不足または重複している")
+    events = ledger.events(rid)
+    recorded = [e["object"]["sha256"] for e in events if e["type"] == "gate.verdict"
+                and e["object"]["ref"] == cand["id"] and e["outcome"].split(":")[0] in ("G0", "G1", "G2")]
+    fixed = [e["object"]["sha256"] for e in events if e["type"] == "candidate.state"
+             and e["object"]["ref"] == cand["id"] and e["outcome"] == "fixed"]
+    if recorded != [audit.digest(v) for v in vs] or fixed != [cand["sha256"]] or audit.verify(ledger.events()):
+        raise Conflict("候補か判定が監査記録と合わない")
     if not gates.independent(vs[2]["maker_family"], vs[2]["judge"]["family"]):
         raise Conflict("作り手と別系統の判定が無い")
     return audit.digest(vs)
