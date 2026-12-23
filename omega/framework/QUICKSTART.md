@@ -1,4 +1,6 @@
-# ZEYIN Agent 0.30.0 · Linux preview
+# ZEYIN Agent 0.30.1 · Linux preview
+
+Finish or stop all running jobs with their original version before upgrading. Keep the ZEYIN home path fixed during execution. Stop requests in 0.30.1 only target process groups created under that home by this version.
 
 Use a dedicated virtual environment. On upgrade, save the old wheel and a consistent backup of `ZEYIN_HOME` first. Start fresh previews for outstanding work. Earlier runs lack sealed plans and reply evidence. Existing adoptions remain in the ledger. Rolling back requires the matching pre-upgrade data and wheel.
 

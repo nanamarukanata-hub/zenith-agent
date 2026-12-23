@@ -18,11 +18,12 @@ import signal
 import subprocess
 import threading
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
 from ..govern.redact import mask
-from .stop import UNWATCHED
+from .stop import UNWATCHED, namespace
 
 FALLBACK = "生の末尾を見て、分類規則を1件足す"
 _ENTER = 'echo $$ > "$1/cgroup.procs" && shift && exec "$@"'
@@ -37,7 +38,8 @@ class Cgroup:
             return
         try:
             own = next(l[3:] for l in Path("/proc/self/cgroup").read_text().splitlines() if l.startswith("0::"))
-            path = Path("/sys/fs/cgroup" + own.rstrip("/")) / ("zeyin-" + re.sub(r"[^A-Za-z0-9.-]", "_", name))
+            # Concurrent probes can have identical logical stage IDs. Each launch owns one group.
+            path = Path("/sys/fs/cgroup" + own.rstrip("/")) / (namespace(name.split("/", 1)[0]) + uuid.uuid4().hex)
             path.mkdir()
             if (path / "cgroup.kill").exists():
                 self.path = path
@@ -172,7 +174,7 @@ def run_stage(argv, *, stage_dir, cwd, ids: dict, actor: dict, env: dict, packet
     """ids: run_id・stage_id・role・attempt。env は許可済みの変数だけを渡す（親の環境は継がない）。"""
     stage_dir, cwd = Path(stage_dir), Path(cwd).resolve()
     stage_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tag = f"{ids['run_id']}/{ids['stage_id']}/{ids['attempt']}"
+    tag = f"{ids['run_id']}/{ids['stage_id']}/{ids['attempt']}/{uuid.uuid4().hex}"
     started, t0 = datetime.now().astimezone(), time.monotonic()
     launched, code, sig, cleared, by, forced, spawn_error, seen_cwd = False, None, None, True, None, None, "", None
     env = {**env, "PWD": str(cwd), "ZEYIN_STAGE": tag}

@@ -174,3 +174,35 @@ class Boundaries(SuitCase):
         with mock.patch.object(stop, "groups", return_value=[]):
             with self.assertRaisesRegex(PermissionError, "実行中"):
                 cli._cutover_clear(self.ledger)
+
+    def test_A03_namespace_matches_only_exact_home_and_run(self):
+        import os
+        from omega_agent_tools.engine import stop
+        first = stop.namespace("R-1")
+        another = stop.namespace("R-1_extra")
+        self.assertNotEqual(first, another)
+        self.assertTrue(first.startswith(stop.namespace()))
+        alias = self.tmp / "alias"
+        alias.symlink_to(paths.home(), target_is_directory=True)
+        with mock.patch.dict(os.environ, {"ZEYIN_HOME": str(alias)}):
+            self.assertEqual(stop.namespace("R-1"), first)
+        with mock.patch.dict(os.environ, {"ZEYIN_HOME": str(self.tmp / "other")}):
+            foreign = stop.namespace("R-1")
+        with mock.patch.object(stop.os, "walk", return_value=[("/synthetic", [first+"a", first+"b", another+"c", foreign+"d"], [])]):
+            self.assertEqual([p.name for p in stop.groups("R-1")], [first+"a", first+"b"])
+            self.assertEqual(len(stop.groups()), 3)
+
+    def test_A03_parallel_probes_get_independent_groups(self):
+        from omega_agent_tools.engine import stage, stop
+        if not stage.cgroup_ready():
+            self.skipTest("No writable cgroup v2")
+        one, two = stage.Cgroup("probe/s/1"), stage.Cgroup("probe/s/1")
+        try:
+            self.assertIsNotNone(one.path)
+            self.assertIsNotNone(two.path)
+            self.assertNotEqual(one.path, two.path)
+            self.assertEqual(set(stop.groups("probe")), {one.path, two.path})
+            self.assertEqual(stop.groups("probe-x"), [])
+        finally:
+            one.close()
+            two.close()

@@ -1,5 +1,10 @@
 # ZEYIN Agent changelog
 
+## 0.30.1
+
+- Scope concurrent Linux stages and stop requests to the resolved ZEYIN home. Simultaneous launches with the same stage IDs get distinct cgroups and fallback process markers.
+- Finish or stop all prior jobs using their current version before upgrading. Keep the home path fixed while jobs run. New versions only control groups in their own namespace.
+
 ## 0.30.0
 
 - Launcher changes and restores require closed intake, no active runs or unconfirmed child processes, and an owner signature bound to the plan or journal. Target content hashes and the bin directory are part of each plan.
