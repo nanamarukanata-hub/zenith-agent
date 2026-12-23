@@ -192,6 +192,32 @@ class 失敗(SuitCase):
         return stage.run_stage(argv, stage_dir=self.tmp / "s", cwd=self.repo, env={"PATH": os.environ["PATH"]}, rules=codes()["rules"], next_actions=codes()["next"], **{"grace_s": 1, **kw},
                                ids={"run_id": "t", "stage_id": "s", "role": "planner", "attempt": 1}, actor={"seat": "x", "host_version": None, "model": None, "family": None})
 
+    def test_B11_使用量は報告だけを数え_上限があれば量が分からない時に止まる(self):
+        from omega_agent_tools.engine import usage
+        s = self.go()  # 模擬の席は使用量を報告しない
+        self.assertEqual(s["phase"], "passed")
+        u = usage.of_run(self.ledger, self.run_id)
+        self.assertEqual((u["basis"], u["measured"]["total"], u["estimated"], u["cost"]), ("none", 0, None, None), "推計で埋めない")
+        self.assertEqual(len(u["unreported"]), len(u["stages"]))
+        self.assertIsNone(usage.check(self.ledger, self.run_id), "上限が無ければ止めない")
+        s = self.go(tokens=1000)
+        self.assertEqual((self.code, s["failure"]["class"], len(self.calls("planner")) - 1, self.calls("implementer")), (13, "BUDGET_EXCEEDED", 1, []))
+        self.assertIn("報告しない段", s["failure"]["reason"])
+        with self.assertRaises(run.Halt):
+            run.validate_task(self.task(tokens=0))
+        # 報告のある段だけなら実測で数え、上限に達したら止まる
+        rid = self.engine.start("team", self.task(tokens=50), principal="owner", allow_edits=True)
+        gen = self.ledger.run(rid)["generation"]
+        for i, n in enumerate((20, 30)):
+            self.ledger.stage_start(rid, "plan", i + 1, gen, "other", {})
+            self.ledger.stage_end(rid, "plan", i + 1, gen, {"status": "ok", "failure": None, "role": "planner", "actor": {"model": None}, "usage": {"reported": True, "input_tokens": n, "output_tokens": 0}})
+        u = usage.of_run(self.ledger, rid)
+        self.assertEqual((u["basis"], u["measured"]["total"], u["unreported"]), ("measured", 50, []))
+        self.assertIn("上限 50 に達した", usage.check(self.ledger, rid))
+        self.ledger.stage_start(rid, "plan", 3, gen, "other", {})
+        self.ledger.stage_end(rid, "plan", 3, gen, {"status": "failed", "failure": {"class": "SPAWN_FAILED"}, "role": "planner", "actor": {"model": None}, "usage": {"reported": False}})
+        self.assertEqual(len(usage.of_run(self.ledger, rid)["stages"]), 2, "起動できなかった段は何も使っていない")
+
     def test_F01_実行ファイルが無い(self):
         r = self.stage(["/no/such/cli"])
         self.assertEqual((r["failure"]["class"], r["process"]["launched"]), ("SPAWN_FAILED", False))
@@ -335,13 +361,21 @@ class 停止と再開(SuitCase):
 
 
 class 採用と反映(SuitCase):
+    def review(self):
+        from omega_agent_tools.engine import decisions
+        cid = self.cand()
+        rules = decisions.checklist(self.ledger.candidate(cid), self.ledger)
+        decisions.review(self.ledger, self.run_id, cid, [r["id"] for r in rules], [], principal="owner")
+
     def cand(self):
         return self.ledger.status(self.run_id)["candidates"][-1]["id"]
 
     def test_S02_同じ親からの競合は上書きしない(self):
         self.go()
+        self.review()
         a = self.cand()
         self.go()
+        self.review()
         b = self.cand()
         self.ledger.adopt(b)
         with self.assertRaisesRegex(Conflict, "先に別の候補"):
@@ -350,6 +384,7 @@ class 採用と反映(SuitCase):
 
     def test_S03_監査に書けなければ採用も取り消す(self):
         self.go()
+        self.review()
         real = self.ledger.event
         self.ledger.event = lambda kind, **k: (_ for _ in ()).throw(OSError("disk full")) if kind == "owner.accepted" else real(kind, **k)
         with self.assertRaises(OSError):
@@ -372,9 +407,11 @@ class 採用と反映(SuitCase):
 
     def test_A10_全部合格でも本人が却下でき_次からは親へ戻る(self):
         self.go()
+        self.review()
         first = self.cand()
         self.ledger.adopt(first)
         self.go()
+        self.review()
         second = self.cand()
         self.ledger.adopt(second)
         self.ledger.reject(second, reason="気に入らない")
@@ -384,6 +421,7 @@ class 採用と反映(SuitCase):
 
     def test_S04_反映の応答が消えたら_送り直さず確かめる(self):
         self.go()
+        self.review()
         self.ledger.adopt(self.cand(), effect={"target": "git.branch"})
         eid = self.ledger.status(self.run_id)["effects"][0]["id"]
         with self.assertRaises(PermissionError):

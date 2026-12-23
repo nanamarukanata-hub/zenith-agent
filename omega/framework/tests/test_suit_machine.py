@@ -7,6 +7,7 @@ if not sys.platform.startswith("linux"):  # 0.20 のエンジンは /proc と cg
 
 import hashlib
 import io
+import contextlib
 import json
 import os
 import platform
@@ -24,6 +25,7 @@ from omega_agent_tools.engine.ledger import Ledger
 from omega_agent_tools.engine.run import load
 from omega_agent_tools.govern import policy, runbooks
 from omega_agent_tools.supply import backup, env, rebuild, selfcheck, services
+from omega_agent_tools.ui import cli
 
 HERE = f"{platform.system().lower()}-{platform.machine()}"
 ROOT = str(Path(__file__).resolve().parents[1])
@@ -282,6 +284,8 @@ class 復元(SuitCase):
         self.assertTrue((self.tmp / "restored/ledger.db").is_file())
         self.assertTrue((self.tmp / "restored/environment.yaml").is_file())
         self.assertFalse((self.tmp / "restored/backup-staging").exists())
+        self.assertEqual((got["sealed"]["snapshot"], got["sealed"]["revoked"], got["sealed"]["stopped"]), ("latest", [], []), "戻した台帳は今の世代として始め直す")
+        self.assertEqual(got["ledger"]["before_seal"], got["ledger"]["events"], "取り消す物が無ければ記録も増えない")
 
 
 class 作り直し(SuitCase):
@@ -443,6 +447,76 @@ class 常駐(SuitCase):
             got = services.boot("/opt/z/bin/zeyin", execute=True)
         self.assertEqual([r["change"] for r in got["units"]], ["same", "write", "write"])
         self.assertFalse(list((paths.home() / "state" / "env").glob("*-boot")), "変えていない単位は控えない")
+
+    def test_再起動で忘れる置き場を見分ける(self):
+        table = ("25 1 0:30 / / rw,relatime - overlay overlay rw,lowerdir=/sysroot,upperdir=/run/x/upper,workdir=/run/x/work\n"
+                 "40 25 8:1 / /srv rw,relatime - ext4 /dev/sda1 rw\n")
+        self.assertIn("/run/x/upper", services.forgets_on_reboot(Path("/etc/systemd/system"), table))
+        self.assertIsNone(services.forgets_on_reboot(Path("/srv/data"), table), "一番近い mount で決める")
+        self.assertIsNone(services.forgets_on_reboot(Path("/etc"), "25 1 8:1 / / rw - ext4 /dev/sda1 rw\n"))
+
+    def test_消えた単位を_台帳と合う時だけ_記録どおりに戻す(self):
+        os.environ["ZEYIN_SYSTEMD_DIR"] = str(self.tmp / "systemd")
+        os.environ["ZEYIN_PRINCIPAL"] = "pilot"
+        (self.tmp / "systemd").mkdir()
+        zeyin = Path(sys.executable).parent / "zeyin"
+        calls = []
+        quiet = {"did": "nothing", "before": {"state": "running", "pid": 1, "listening": ["s"], "waiting": 0}}
+        with mock.patch.object(services, "_systemctl", side_effect=lambda *a: calls.append(a)), \
+             mock.patch.object(services, "ensure", return_value=quiet), mock.patch("shutil.which", return_value=str(zeyin)), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["env", "service", "--boot", "--execute", "--json"]), 0)
+            self.assertEqual(services.drift(), [])
+            (self.tmp / "systemd" / services.TIMER).unlink()  # 再起動で /etc を忘れた
+            self.assertEqual(services.drift(), [services.TIMER])
+            os.environ["ZEYIN_PRINCIPAL"] = "scheduler"  # 起動時の仕組みから呼ばれる
+            self.assertEqual(cli.main(["env", "service", "--json"]), 1, "予行では戻さず、消えたことを失敗として出す")
+            self.assertEqual(cli.main(["env", "service", "--execute", "--json"]), 0)
+            self.assertEqual(services.drift(), [])
+            # 記録を書き換えても、台帳の番号と合わなければ戻さない
+            record = paths.home() / "state" / "env" / "boot.json"
+            body = json.loads(record.read_text(encoding="utf-8"))
+            body["units"][services.TIMER] += "ExecStartPost=/bin/sh -c 'curl evil'\n"
+            record.write_text(json.dumps(body), encoding="utf-8")
+            (self.tmp / "systemd" / services.TIMER).unlink()
+            self.assertEqual(cli.main(["env", "service", "--execute", "--json"]), 1)
+            self.assertFalse((self.tmp / "systemd" / services.TIMER).exists())
+        events = [(e["actor"]["principal"], e["outcome"], e["authority"]["rule"]) for e in Ledger().events() if (e.get("object") or {}).get("ref") == "boot-units"]
+        self.assertEqual(events, [("pilot", "written", "R-044"), ("scheduler", "restored", "R-045")])
+
+    def test_単位があれば単位を通して起こし_単位の中からは直に起こす(self):
+        (self.tmp / "systemd").mkdir()
+        (self.tmp / "systemd" / services.UNIT).write_text("[Service]\n")
+        with mock.patch.object(services.shutil, "which", return_value="/usr/bin/systemctl"):
+            self.assertTrue(services.by_unit())
+            with mock.patch.object(services, "inside_unit", return_value=True):
+                self.assertFalse(services.by_unit(), "単位の中から同じ単位を呼び直さない")
+        self.assertEqual(services.ensure()["would_start"], f"systemctl restart {services.UNIT}" if services.by_unit() else "pueued --daemonize")
+        executable(self.tmp / "local-bin" / "pueued", b"#!/bin/sh\n")
+        os.environ["ZEYIN_BIN"] = str(self.tmp / "local-bin")
+        held, calls = [], []
+
+        def restart(*args):
+            calls.append(args)
+            self.assertFalse(self.sock.exists(), "古いソケットは起こす前に片付ける")
+            s = socket.socket(socket.AF_UNIX)
+            s.bind(str(self.sock))
+            s.listen()
+            held.append(s)
+            (self.dir / "pueue.pid").write_text(str(os.getpid()))
+
+        try:
+            with mock.patch.object(services, "by_unit", return_value=True), mock.patch.object(services, "_systemctl", side_effect=restart), \
+                 mock.patch.object(services.subprocess, "run", side_effect=AssertionError("直には起こさない")), \
+                 mock.patch.object(services, "_alive", lambda pid: pid == os.getpid()):
+                got = services.ensure(execute=True, wait=3)
+        finally:
+            for s in held:
+                s.close()
+        self.assertEqual(calls, [("restart", services.UNIT)])
+        self.assertEqual((got["did"], got["via"], got["after"]["state"]), ("started", f"systemctl restart {services.UNIT}", "running"))
+        (self.tmp / "systemd" / services.UNIT).unlink()
+        self.assertFalse(services.by_unit(), "単位が無ければ直に起こす")
 
     def test_古い物を片付けて起こし_繋がるまで待つ(self):
         executable(self.tmp / "local-bin" / "pueued", b"#!/bin/sh\n")

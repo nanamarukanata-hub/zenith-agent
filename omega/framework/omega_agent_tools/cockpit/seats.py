@@ -6,7 +6,9 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
+import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -67,7 +69,7 @@ def binary_sha256(seat) -> str | None:
     if not os.path.isfile(path):
         return None
     info = os.stat(path)
-    return _file_hash(path, (info.st_mtime_ns, info.st_size))
+    return _file_hash(path, (info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size))
 
 
 def persona_sha256(seat) -> str:
@@ -200,6 +202,31 @@ def fingerprint(seat) -> dict:
             "persona_sha256": persona_sha256(seat), "isolation": "clone+cgroup"}
 
 
+def _digest(data):
+    # 0.28 の発行記録と同じ表記。
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def _issued(name, held, seat):
+    """最新の発行または失効記録に照合。予行で台帳を新規作成しない。"""
+    path = home() / "ledger.db"
+    if not path.is_file():
+        return False
+    db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+    try:
+        rows = db.execute("SELECT body FROM events WHERE type IN ('card.issued','card.revoked') ORDER BY seq DESC")
+        for row in rows:
+            event = json.loads(row[0])
+            if event["object"]["ref"] == name:
+                if event["type"] != "card.issued" or event["object"]["sha256"] != _digest(held):
+                    return False
+                binding = db.execute("SELECT value FROM meta WHERE key=?", ("seat:" + name,)).fetchone()
+                return not binding or binding[0] == _digest(seat)
+        return False
+    finally:
+        db.close()
+
+
 def issue(ledger, seat, tests: list[dict], capabilities: list[str], provisional: bool) -> dict:
     level = "L3" if "plan" in capabilities and "patch" in capabilities else "L2" if "patch" in capabilities else "L1" if "read" in capabilities else "L0"
     at = datetime.now().astimezone()
@@ -209,11 +236,30 @@ def issue(ledger, seat, tests: list[dict], capabilities: list[str], provisional:
     problems = contracts.check("card", card)
     if problems:
         raise SeatError("CARD_INVALID", f"搭乗証を出せない: {problems[:3]}")
-    with ledger.tx():
-        ledger.event("card.issued", ref=("card", seat["id"], hashlib.sha256(json.dumps(card, sort_keys=True).encode()).hexdigest()),
-                     outcome="provisional" if provisional else "valid")
-    card_path(seat["id"]).write_text(json.dumps(card, ensure_ascii=False, indent=1), encoding="utf-8")
+    path = card_path(seat["id"])
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as f:
+        tmp = Path(f.name)
+        json.dump(card, f, ensure_ascii=False, indent=1)
+    try:
+        with ledger.tx():
+            ledger.event("card.issued", ref=("card", seat["id"], _digest(card)), outcome="provisional" if provisional else "valid")
+            ledger.db.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", ("seat:" + seat["id"], _digest(seat)))
+            tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
     return card
+
+
+def withdraw(ledger, name: str) -> dict | None:
+    """搭乗証を取り下げる。最新の実席の試験で落ちた席に、前の搭乗証を使わせない。消さずに名前を変えて残し、台帳に書く。"""
+    path = card_path(name)
+    if not path.is_file():
+        return None
+    with ledger.tx():
+        held = json.loads(path.read_text(encoding="utf-8"))
+        ledger.event("card.revoked", ref=("card", name, _digest(held)), outcome="revoked")
+        path.rename(path.with_name(f"{name}.json.revoked-{datetime.now().astimezone():%Y%m%dT%H%M%S%f}"))
+    return held
 
 
 def card(seat) -> tuple[str, dict | None, str]:
@@ -221,13 +267,26 @@ def card(seat) -> tuple[str, dict | None, str]:
     path = card_path(seat["id"])
     if not path.is_file():
         return "none", None, "搭乗証が無い"
-    held = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        held = json.loads(path.read_text(encoding="utf-8"))
+        if contracts.check("card", held) or held["seat"] != seat["id"]:
+            return "none", None, "搭乗証の形式か席名が違う"
+        expiry = datetime.fromisoformat(held["expires_at"])
+        if expiry.tzinfo is None:
+            return "none", None, "搭乗証の期限に時差が無い"
+    except (OSError, ValueError, TypeError):
+        return "none", None, "搭乗証を読めない"
     names = {"host_version": "席の版", "binary_sha256": "実行ファイル", "model": "モデル", "persona_sha256": "人格", "isolation": "隔離のやり方"}
     current = fingerprint(seat)
     for key, label in names.items():
         if held.get(key) != current[key]:
             return "none", held, f"{label}が、搭乗証を出した時から変わった"
-    if datetime.now().astimezone() >= datetime.fromisoformat(held["expires_at"]):
+    try:
+        if not _issued(seat["id"], held, seat):
+            return "none", None, "最新の発行記録・席定義と一致しないか、失効済み"
+    except (sqlite3.Error, KeyError, ValueError, TypeError):
+        return "none", None, "発行記録を確認できない"
+    if datetime.now().astimezone() >= expiry:
         return "none", held, "搭乗証の期限が切れた"
     expires = seat["auth"]["expires"]
     if expires and datetime.now().astimezone().date().isoformat() > expires:

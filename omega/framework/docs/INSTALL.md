@@ -91,6 +91,39 @@ zeyin watch --last   # 最後の結果とその古さ。zeyin status にも出�
 
 失敗があると終了 1。結果は `state/watch.json`、履歴は `state/watch.jsonl`（最後の 500 行）。`zeyin env service --boot --execute` は、起動時の常駐の単位と一緒に、見張りを起動の10分後から1時間ごとに回す時計（`zeyin-watch.timer`）を書いて動かす。3時間より古い結果は「古い」と出る（時計が止まっている）。
 
+### 再起動で /etc を忘れる機械
+
+根が overlay で、書いた層がメモリ上（`/run` など）にある機械では、`/etc/systemd/system` に書いた単位が再起動で消える。`zeyin env service --boot` はそれを見分けて［注意］を出し、起動時に必ず動く仕組みから呼ぶ1行を示す：
+
+```sh
+HOME=/home/you ZEYIN_HOME=/home/you/.zeyin-agent ZEYIN_PRINCIPAL=scheduler /path/to/venv/bin/zeyin env service --execute --plain
+```
+
+この命令は pueued を起こし、消えた単位を `state/env/boot.json` の記録どおりに書き戻す（`machine.service`、R-045）。戻すのは、記録の中身から計り直した番号が台帳に残る最後の書き込みと合うときだけ。記録を書き換えた単位は戻さず、失敗として出す。単位が消えたことは `zeyin watch` でも失敗として出る。
+
+常駐の単位が書いてある機械では、`zeyin env service --execute` は pueued を直に起こさず `systemctl restart zeyin-scheduler.service` を通す。端末や AI の道具から直に起こした常駐は、呼んだ側の後始末で一緒に消えることがあるため。単位を書いた機械で pueued が居なければ、`zeyin watch` は失敗として出す。
+
+## 受入試験（zeyin acceptance）
+
+受入の番号（A-01、F-02 など）ごとに、どの試験で確かめるかを目録（JSON）に書き、まっさらな複製で流す。流した回は、落ちた回も含めて `ZEYIN_HOME/state/acceptance/` に全部残し、台帳の鎖にも番号を書く。記録を消すと `zeyin acceptance history` が失敗として出す。
+
+```sh
+zeyin acceptance --fresh https://github.com/nanamarukanata-hub/zeyin-agent --ref main   # 目録は ZEYIN_HOME/acceptance.json
+zeyin acceptance --source ./omega/framework --only A-01,F-14
+zeyin acceptance history     # 番号ごとに、何回流して何回合格したか。日数
+```
+
+目録の形は `{"items": [{"id": "A-11", "tests": ["test_suit_engine.失敗.test_F05_..."], "needs": ["F-01"], "live": "…", "manual": "…", "across_days": true}]}`。
+
+- 番号を名前に含む試験（F-02 なら `test_F02_...`）は、書かなくても拾う。
+- `needs` は、ほかの番号が全部合格であること。
+- `manual` は機械では確かめない番号で、理由だけを出し、合格にしない。
+- `live` は、仕組みの試験は流すが実物の確認が残る番号で、「一部」にする。
+- `across_days` は、別の日の最後の回と番号ごとの結果を比べる。違えば不合格、比べられない番号があれば「一部」。
+- `probe` は、席の実物の確認の番号（`"probe": "B-05"`）。`config.yaml` の `seats` に割り当てた席の全部が、いま効いている搭乗証でその試験に合格していれば合格。搭乗証が無い席、前の版の probe で出た搭乗証の席は名前を出して「一部」、実席で落ちていれば不合格。搭乗証は `zeyin seat probe 席 --execute`（書く席は `--write` も）で出し直す。
+
+合格した回だけを選ばないこと、緑になるまで流し直さないことは、記録が全部残ることで確かめられる。
+
 ## ほかの AI から乗る（MCP）
 
 MCP が使える AI（Claude Code・Codex・OpenCode など）は、`zeyin mcp` を通して ZEYIN に乗れる。
@@ -101,6 +134,8 @@ zeyin mcp config --host claude     # Claude Code へ登録する命令を出す�
 
 道具は、決まった形の zeyin 命令に写すだけ（状態・run の一覧と中身・team の予行と実行・止める・検証の計算し直し・doctor・selfcheck・env plan/verify・配布先の状態・手順書・記憶を引く・監査の鎖）。
 子の命令は必ず `bridge` として動くので、採用・承認・公開・規則の変更・道具を入れることはできない。本人だけの操作は道具に無い。team の実行には予行が返した番号が要り、実行は裏で走る（`zeyin_runs` で追い、`zeyin_stop` で止める）。
+
+席の中（`ZEYIN_STAGE` がある所）から呼ばれた入口は、どの道具も断る。利用者全体の設定に登録すると、ZEYIN が動かす席にも見えるため。仕事の中から別の仕事を起こしたり止めたりはさせない。
 
 ## この機械だけの設定
 
@@ -124,11 +159,23 @@ zeyin mcp config --host claude     # Claude Code へ登録する命令を出す�
 
 ```sh
 zeyin seat probe codex                # 版と旗だけを見る。席は呼ばない
-zeyin seat probe codex --execute      # 使い捨てのフォルダで1回だけ試し、搭乗証を出す
+zeyin seat probe codex --execute      # 合成の依頼で複数回呼び出す。利用枠を消費する
 zeyin seat probe claude --execute --write
 ```
 
 版・実行ファイル・モデル・人格のどれかが変わると、搭乗証は無効になる。取り直すまで、その席は使われない。
+
+## 0.29 へ更新する場合
+
+実行中の仕事を終え、旧版の wheel と状態の退避を保管する。新しい版では既存の採用履歴を読み取れる。以前の未完了の仕事は計画や返答の固定記録がないため、新しく予行する。旧版に戻すときは、その版の退避と組み合わせる。
+
+`zeyin verify RUN` の合格は G0〜G2 の再計算の結果。続いて `zeyin review RUN` で成果物の場所・ハッシュと条文を開く。本人が対話で `run show RUN` → `/review` と入力し、各条文に答える。確定後の修正は新しい候補で行う。採用は `zeyin accept RUN`、却下は `zeyin reject RUN`。停止中でも却下できる。却下しても作成済みの Git の枝は残る。
+
+### 基準と校正
+
+`zeyin standards list --json` の result にある version と levels を JSON ファイルの最上位に写し、全条文の重大度を確認する。値は fatal、must_fix、optional、pre_existing のいずれか。本人が `zeyin standards confirm --file levels.json --execute` で確定する。本人審査で参照する重大度であり、自動検査の禁止事項は緩めない。審査後に基準が変わった候補は再提出する。
+
+`zeyin standards calibrate --file truth.json --rounds first.json second.json` は、採点済みの表を照合する。各ファイルは標本本文の SHA-256（小文字の16進数64桁）をキーにした JSON オブジェクト。本人の表は pass 10件と reject・fatal 合計10件（fatal 必須）。2回の採点表は同じ20件を pass・reject で記録する。本人の表を審査役に渡さず、各回を独立に採点する。両回とも致命的な見逃し0、誤り1件以内、判定のぶれ0が合格。結果は助言に限る。
 
 ## 外す
 

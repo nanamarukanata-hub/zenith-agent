@@ -53,6 +53,35 @@ def _prove(db: Path) -> dict:
         copy.close()
 
 
+MOVING = ("planned", "waiting", "running", "judging")
+
+
+def seal(db: Path, snapshot: str) -> dict:
+    """戻した台帳を、今の世代として始め直す（S-15）。
+
+    退避は過去の写しなので、そのあとで使った回数や取り消しを知らない。そのまま使うと、使い切った承認や取り消した承認が生き返る。
+    そこで、退避の時点で生きていた承認は全部取り消し（今の本人が出し直す）、動いていた run は世代を進めて止める（古い世代の結果は採らない。
+    続けるなら今の許可で run resume）。結果の分からない外部の変更は、そのまま残す（送り直さず照会する規則は変わらない）。
+    """
+    from datetime import datetime
+    copy = Ledger(db)
+    try:
+        live = sorted(a["id"] for a in copy.approvals())
+        for aid in live:
+            copy.revoke(aid, principal="engine")
+        moving = [r["id"] for r in copy.all(f"SELECT id FROM runs WHERE state IN ({','.join('?' * len(MOVING))}) ORDER BY rowid", MOVING)]
+        for rid in moving:
+            with copy.tx():
+                copy.bump(rid)
+            copy.move_run(rid, "stopped", exit_code=13, principal="engine")
+        note = {"snapshot": snapshot, "at": datetime.now().astimezone().isoformat(timespec="seconds"), "revoked": live, "stopped": moving}
+        with copy.tx():
+            copy.db.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", ("restored", json.dumps(note, ensure_ascii=False)))
+        return note
+    finally:
+        copy.close()
+
+
 def run(ledger) -> dict:
     cfg, stage = config(), home() / "backup-staging"
     shutil.rmtree(stage, ignore_errors=True)
@@ -129,11 +158,15 @@ def restore(to: Path, snapshot: str = "latest", repo: str | None = None, passwor
             tar.extractall(to, members=members, **kw)
     staged = to / "backup-staging" / "ledger.db"
     proof = None
+    sealed = None
     if staged.is_file():
         os.replace(staged, to / "ledger.db")
         shutil.rmtree(to / "backup-staging", ignore_errors=True)
         proof = _prove(to / "ledger.db")
+        if proof["integrity"] and proof["chain"]:  # 退避の鎖を確かめてから、今の世代として始め直す。その書き込みも鎖に通るかを確かめ直す
+            sealed = seal(to / "ledger.db", snapshot)
+            proof = {**_prove(to / "ledger.db"), "before_seal": proof["events"]}
     files = sum(1 for p in to.rglob("*") if p.is_file())
     ok = bool(proof and proof["integrity"] and proof["chain"])
-    return {"ok": ok, "to": str(to), "snapshot": snapshot, "source": source, "files": files, "ledger": proof,
+    return {"ok": ok, "to": str(to), "snapshot": snapshot, "source": source, "files": files, "ledger": proof, "sealed": sealed,
             "next": f"ZEYIN_HOME={to} zeyin env rebuild", "note": "" if proof else "退避に台帳の写しが無い"}

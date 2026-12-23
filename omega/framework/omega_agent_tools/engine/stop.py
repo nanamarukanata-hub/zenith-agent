@@ -17,7 +17,11 @@ def global_flag() -> Path:
 
 def flags(run_id: str) -> tuple[Path, Path]:
     """(今すぐ止める, 段の区切りで止める)"""
+    if not isinstance(run_id, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", run_id):
+        raise ValueError("run の番号にパスは使えない")
     folder = home() / "runs" / run_id
+    if folder.is_symlink():
+        raise ValueError("run の置き場がリンクになっている")
     return folder / "STOP", folder / "STOP_AFTER_STAGE"
 
 
@@ -81,7 +85,8 @@ def stop(run_id: str | None = None, *, now=True, grace_s: float | None = None) -
         flag = flags(run_id)[0 if now else 1]
         if not flag.parent.is_dir():
             raise KeyError(f"run が無い: {run_id}")
-        flag.write_text(str(time.time()))
+        with os.fdopen(os.open(flag, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600), "w") as stream:
+            stream.write(str(time.time()))
     if not now:
         return {"accepted": True, "confirmed": False, "left": None, "seconds": 0.0, "how": "段の区切りで止まる"}
     paths, loose = groups(run_id), unwatched(run_id)

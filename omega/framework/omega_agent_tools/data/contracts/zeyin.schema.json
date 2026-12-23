@@ -862,6 +862,7 @@
             "dist.verified",
             "governance.changed",
             "machine.changed",
+            "acceptance.recorded",
             "card.issued",
             "card.revoked",
             "checkpoint.signed",

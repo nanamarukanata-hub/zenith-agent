@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..engine import run as engine_run
-from ..engine import gates, stop
+from ..engine import decisions, gates, stop
 from ..engine.ledger import Conflict, Ledger
 from ..engine.paths import codes, home, limits
 from ..govern import approval, audit, policy, protected
@@ -136,7 +136,7 @@ def cmd_job(a) -> Out:
 
 def finished(ledger, run_id, code) -> Out:
     s = ledger.status(run_id)
-    nxt = [{"command": "run show", "args": [run_id]}] + ([{"command": "accept", "args": [run_id]}, {"command": "reject", "args": [run_id]}] if code == 0 else [])
+    nxt = [{"command": "run show", "args": [run_id]}] + ([{"command": "review", "args": [run_id]}, {"command": "reject", "args": [run_id]}] if code == 0 else [])
     return Out(s, exit=code, outcome=s["phase"], run_id=run_id, text=show_run(s), next=nxt, diagnostics=[s["failure"]] if s["failure"] else [])
 
 
@@ -145,6 +145,13 @@ def show_run(s) -> str:
     lines = [f"{s['id']}  {s['team']}  {s['project']}", f"実行  {P.state(s['phase'])}   候補  {P.state(s['candidates'][-1]['state']) if s['candidates'] else '[なし]'}   反映  " +
              (P.state(s["effects"][-1]["state"]) if s["effects"] else "[未申請]"), ""]
     lines.append(table([[x["stage"], x["attempt"], x["seat"], "終わった" if x["state"] == "ok" else "失敗" if x["failure"] else x["state"], (x["failure"] or {}).get("class", "")] for x in s["stages"]], ["段", "回", "席", "結果", "分類"]) if s["stages"] else "段はまだ始まっていない")
+    u = s.get("usage")
+    if u and u["stages"]:
+        m = u["measured"]
+        lines.append(f"使用量  {'実測' if u['basis'] == 'measured' else '一部だけ実測' if u['basis'] == 'partial' else '報告なし'}"
+                     + (f"  入力 {m['input_tokens']}・出力 {m['output_tokens']}（計 {m['total']}）" if u["basis"] != "none" else "")
+                     + (f"  報告の無い段 {len(u['unreported'])}" if u["unreported"] else "") + "  費用 不明（推計しない）"
+                     + (f"  上限 {u['budget']['tokens']}" if u["budget"]["tokens"] else ""))
     if s["failure"]:
         lines += ["", failure_view(P, {**s["failure"], "stage": s["stages"][-1]["stage"] if s["stages"] else "始まる前"})]
     return "\n".join(lines)
@@ -178,6 +185,8 @@ def cmd_run(a) -> Out:
             return Out(old, run_id=a.run, text="旧記録\n" + failure_view(P, {"stage": old["stage"], "class": "UNKNOWN", "reason": old["reason"], "evidence": old["missing_reason"], "next_action": "zeyin version --verify"}))
         raise
     if a.what == "show":
+        from ..engine import usage
+        s["usage"] = usage.of_run(ledger, a.run)
         return Out(s, run_id=a.run, text=show_run(s))
     if a.what == "swap":
         if not a.role or not a.seat:
@@ -227,20 +236,40 @@ def cmd_rp_turn(a) -> Out:
 def cmd_status(a) -> Out:
     from ..cockpit import seats
     ledger = Ledger()
-    rows = runs(ledger, 200)
+    from ..supply import dist, release
+    # 古い run に残った未決の案件を表示件数で落とさない。
+    rows = [dict(r) for r in ledger.all("SELECT id,state AS phase,exit_code FROM runs WHERE state IN ('planned','waiting','running','judging') ORDER BY rowid DESC")]
     active = [r for r in rows if r["phase"] in ("planned", "waiting", "running", "judging")]
-    unknown = [r["id"] for r in rows if any(e["state"] in ("intent", "running", "unknown") for e in r["effects"])]
-    ready = [r["id"] for r in rows if r["phase"] == "passed" and r["candidates"] and r["candidates"][-1]["state"] == "passed"]
+    pending = [dict(e) for e in ledger.all("SELECT id,run_id,state FROM effects WHERE state IN ('intent','running','unknown') ORDER BY rowid")]
+    unknown = list(dict.fromkeys(e["run_id"] or e["id"] for e in pending))
+    ready = [dict(r) for r in ledger.all("""
+        SELECT r.id,c.id AS candidate,CASE WHEN v.candidate IS NULL THEN 'G3' ELSE 'G4' END AS gate
+        FROM runs r JOIN candidates c ON c.rowid=(SELECT MAX(rowid) FROM candidates WHERE run_id=r.id)
+        LEFT JOIN reviews v ON v.candidate=c.id
+        WHERE r.state='passed' AND c.state='passed' AND c.generation=r.generation ORDER BY r.rowid DESC""")]
+    approvals = [r["id"] for r in rows if r["phase"] == "waiting" and r["exit_code"] == 11]
+    try:
+        distribution = [{"id": r["id"], "state": r["state"]} for r in dist.status()["rows"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        distribution = None
     held = [(n, seats.card(s), seats.expiring(s)) for n, s in seats.all_seats().items()]
     left = stop.groups()
-    data = {"closed": stop.closed(), "active": [{"id": r["id"], "phase": r["phase"]} for r in active], "awaiting_owner": ready, "effect_unknown": unknown, "children": len(left),
-            "seats": [{"seat": n, "card": c[0], "why": c[2], "expires": e} for n, c, e in held], "protected_ready": protected.ready(), "audit": ledger.verify(audit.Checkpoints())}
+    declared, installed = release.declared(), release.installed()
+    version_state = ("differs" if declared != installed else "ok") if declared and installed else "unknown"
+    data = {"closed": stop.closed(), "active": [{"id": r["id"], "phase": r["phase"]} for r in active], "awaiting_owner": [r["id"] for r in ready],
+            "decisions": ready, "approval_waiting": approvals, "unresolved_effects": pending,
+            "distribution": distribution, "version": release.current(),
+            "versions": {"declared": declared, "installed": installed, "comparison": version_state}, "effect_unknown": unknown, "children": len(left),
+            "seats": [{"seat": n, "card": c[0], "why": c[2], "expires": e, "card_expires": (c[1] or {}).get("expires_at")} for n, c, e in held], "protected_ready": protected.ready(), "audit": ledger.verify(audit.Checkpoints())}
     from ..supply import watch
     data["watch"] = seen = watch.last()
-    lines = [f"受付      {'[全体停止中]' if data['closed'] else '開いている'}", f"動作中    {len(active)} 件" + "".join(f"\n  {r['id']}  {P.state(r['phase'])}" for r in active),
-             f"採否待ち  {', '.join(ready) or 'なし'}", f"結果不明  {P('bad', ', '.join(unknown)) if unknown else 'なし'}", f"監査      {'問題なし' if not data['audit'] else '; '.join(data['audit'])}",
+    waiting = ", ".join(f"{r['gate']} {r['id']}" for r in ready)
+    drift = "未確認" if distribution is None else "、".join(f"{r['id']} {r['state']}" for r in distribution if r["state"] != "一致") or "全件一致"
+    lines = [f"ZEYIN Agent {data['version']}  宣言 {declared or '未確認'}  導入 {installed or '未確認'}  "
+             + (P.state(version_state) if version_state != "unknown" else "[比較不能]"), f"受付      {'[全体停止中]' if data['closed'] else '開いている'}", f"動作中    {len(active)} 件" + "".join(f"\n  {r['id']}  {P.state(r['phase'])}" for r in active),
+             f"承認待ち  {', '.join(approvals) or 'なし'}", f"採否待ち  {waiting or 'なし'}", f"配布      {drift}", f"結果不明  {P('bad', ', '.join(e['id'] for e in pending)) if unknown else 'なし'}", f"監査      {'問題なし' if not data['audit'] else '; '.join(data['audit'])}",
              "見張り    " + ("まだ動いていない" if seen is None else f"{seen['age_min']} 分前" + (P("bad", "（古い。時計が止まっている）") if seen["stale"] else "") + "・" + (P("bad", "失敗 " + ", ".join(seen["bad"])) if seen["bad"] else "失敗なし") + f"・注意 {seen['warns']}"), "",
-             table([[n, P.state(c[0]), c[2], e or "—"] for n, c, e in held], ["席", "搭乗証", "理由", "期限が近い"])]
+             table([[n, P.state(c[0]), c[2], ((c[1] or {}).get("expires_at") or "—")[:10], e or "—"] for n, c, e in held], ["席", "搭乗証", "理由", "搭乗期限", "認証期限間近"])]
     return Out(data, text="\n".join(lines))
 
 
@@ -319,7 +348,7 @@ def cmd_history(a) -> Out:
                          "current": c["id"] == current, "gates": checks})
     lines = [[str(c["generation"]), c["id"], c["parent"] or "—", P.state(c["state"]),
               " ".join(f"{g['gate']}={g['result']}({g['findings']})" for g in c["gates"]) or "—"] for c in rows]
-    text = f"{project}  現在の採用版  {current or 'なし'}\\n"
+    text = f"{project}  現在の採用版  {current or 'なし'}\n"
     text += table(lines, ["世代", "候補", "親", "状態", "判定（指摘数）"]) if rows else "候補なし"
     return Out({"project": project, "head": current, "candidates": rows}, run_id=a.run, text=text)
 
@@ -340,10 +369,63 @@ def cmd_verify(a) -> Out:
     return Out(got, exit=got["exit"], outcome=got["result"], run_id=a.run, text=f"{P.state(got['result'])}  {got['why']}\n" + table([[g["gate"], P.state(g["result"]), P.state(g["recorded"])] for g in got["gates"]], ["ゲート", "いま", "記録"]))
 
 
+def cmd_standards(a) -> Out:
+    from ..govern import standards
+    if a.what == "calibrate":
+        if not a.file or not a.rounds:
+            raise Usage("--file 本人の判定 --rounds 1回目 2回目 が要る")
+        result = standards.calibrate(*(standards.read(Path(p)) for p in (a.file, *a.rounds)))
+        rows = [[i, r["errors"], r["fatal_misses"]] for i, r in enumerate(result["rounds"], 1)]
+        return Out(result, exit=0 if result["ok"] else 1, outcome="pass" if result["ok"] else "fail",
+                   text=table(rows, ["回", "誤り", "致命的見逃し"]) + f"\n判定のぶれ {result['disagreements']} 件。審査権限は本人のまま")
+    ledger = Ledger()
+    if a.what == "confirm":
+        owner_only()
+        if not a.file or not a.execute:
+            raise Usage("確定は --file 判定表 --execute を指定する")
+        got = standards.confirm(ledger, standards.read(Path(a.file)), policy.principal())
+    else:
+        got = standards.catalogue(ledger)
+    lines = [[r["id"], r["severity"], r["status"], r["text"]] for r in got["rules"]]
+    return Out(got, text=("本人の確定済み" if got["confirmed"] else "提案・未確定") + "  " + got["version"]
+               + "\n" + table(lines, ["基準", "重大度", "状態", "本文"]))
+
+
+def cmd_review(a) -> Out:
+    ledger = Ledger()
+    c = last_candidate(ledger, a.run)
+    rules = decisions.checklist(c, ledger)
+    if a.passing or a.fail or a.candidate:
+        owner_only()
+        if a.candidate != c["id"]:
+            raise Usage("表示した候補の番号を --candidate に付ける")
+        record = decisions.review(ledger, a.run, a.candidate, a.passing, a.fail, principal=policy.principal())
+        ledger.export(a.run, engine_run.folder(a.run))
+        ok = record["result"] == "pass"
+        return Out(record, exit=0 if ok else 1, outcome=record["result"], run_id=a.run,
+                   text=f"G3  {a.candidate}  {P.state(record['result'])}",
+                   next=[{"command": name, "args": [a.run]} for name in ("accept", "reject")] if ok else [])
+    record = ledger.review(c["id"])
+    marks = record["marks"] if record else {}
+    rows = [[r["id"], r["severity"] + ("" if r["severity_confirmed"] else " (案)"), P.state(marks[r["id"]]) if r["id"] in marks else "未審査", r["text"]] for r in rules]
+    artifact = engine_run.folder(a.run) / "candidates" / c["id"] / c["body"]["file"]
+    lines = [f"G3  {c['id']}  {P.state(c['state'])}", f"成果物  {artifact}", f"SHA-256  {c['body']['content_sha256']}",
+             table(rows, ["条文", "重大度", "本人判定", "基準"])]
+    if record and record["rules"] != audit.digest(rules):
+        lines.append("審査時と基準が違う。再提出が必要")
+    if not record and c["state"] == "passed":
+        lines.append(f"各条文を一度ずつ指定  zeyin review {a.run} --candidate {c['id']} --pass ID ... [--fail ID ...]")
+    return Out({"candidate": c["id"], "state": c["state"], "artifact": str(artifact), "sha256": c["body"]["content_sha256"],
+                "standards": rules, "review": record}, run_id=a.run, text="\n".join(lines))
+
+
 def cmd_accept(a) -> Out:
     owner_only()
     ledger = Ledger()
     c = last_candidate(ledger, a.run)
+    if a.branch and c["body"]["kind"] != "coding":
+        raise Usage("--branch はコードの候補だけに使える")
+    decisions.require_review(ledger, c)
     again = engine_run.verify(ledger, a.run)
     if again["result"] != "pass":
         return Out(again, exit=again["exit"], outcome="refused", run_id=a.run, text=f"採用しない。証拠から計算し直すと {P.state(again['result'])}: {again['why']}")
@@ -464,7 +546,10 @@ def cmd_seat(a) -> Out:
     got = probe.run(Ledger(), a.seat, execute=a.execute, write=a.write, keep=home() / "state/probes" if a.execute else None)
     failed = [t for t in got["tests"] if t["result"] == "fail"]
     text = table([[t["id"], P.state(t["result"]), t["evidence"]] for t in got["tests"]], ["試験", "結果", "証拠"])
-    return Out(got, exit=1 if failed else 0, outcome="probed" if a.execute else "preview", text=text + ("" if a.execute else "\n\n席を呼んで確かめるには --execute（読む試験1回。--write で書く試験も1回）"))
+    after = "\n\n席を呼んで確かめるには --execute（読む・欠けた依頼・止める・時間切れで4回、--write で書く試験も1回。止める2回は数秒で止める）"
+    if a.execute:
+        after = "\n\n落ちたので、前の搭乗証を取り下げた（名前を変えて残した）。直してから probe をやり直す" if got.get("withdrawn") else ""
+    return Out(got, exit=1 if failed else 0, outcome="probed" if a.execute else "preview", text=text + after)
 
 
 def cmd_packet(a) -> Out:
@@ -607,6 +692,15 @@ def dist_gate(target: str, digest: str) -> dict:
     return {"principal": who, "authority": {"decision": d["decision"], "rule": d["rule"], "approval": d["approval"]}}
 
 
+def last_boot_digest(ledger) -> str | None:
+    """台帳に残る、起動時の単位の最後の書き込み（または書き戻し）の番号。外したあとなら無い。"""
+    for event in reversed(ledger.events()):
+        thing = event.get("object") or {}
+        if event.get("type") == "machine.changed" and thing.get("kind") == "service" and thing.get("ref") == "boot-units":
+            return thing.get("sha256") if event.get("outcome") in ("written", "restored") else None
+    return None
+
+
 def machine_event(gate: dict, ref: tuple, outcome: str) -> None:
     ledger = Ledger()
     with ledger.tx():
@@ -636,21 +730,48 @@ def cmd_env(a) -> Out:
         names = "\n".join(f"  {r['unit']:<26} {dict(same='そのまま', write='書いて有効にする', remove='外す')[r['change']]}" for r in got["units"])
         text = {"nothing": "起動時の単位は、もうこの中身", "written": "書いて有効にした（見張りの時計も動かした）", "removed": "外した",
                 "preview": "予行です。実行するには --execute"}[got["did"]] + "\n" + names
+        if got.get("forgets"):
+            from ..engine.paths import home
+            got["boot_hook"] = f"HOME={Path.home()} ZEYIN_HOME={home()} ZEYIN_PRINCIPAL=scheduler {zeyin} env service --execute --plain"
+            text += (f"\n{P('wait', '[注意]')} この機械は再起動で単位を忘れる（{got['forgets']}）。起動時に必ず動く仕組みから次の1行を呼ぶと、"
+                     f"常駐を起こし、単位を記録どおりに戻す（中身が台帳の番号と合うときだけ）:\n  {got['boot_hook']}")
         return Out(got, outcome={"preview": "preview", "nothing": "ok"}.get(got["did"], got["did"]), text=(got["text"] or "") + "\n" + text)
     if a.what == "service":
         from ..supply import services
         gate = machine_gate("常駐の起こし直し", "machine.service") if a.execute else None
+        diagnostics, after = [], []
+        # 再起動で /etc を忘れる機械では、起動時の単位も消える。記録どおりの中身で、台帳の番号と合うときだけ書き戻す。
+        # 常駐より先に戻す：単位があれば、常駐は単位を通して起こす（呼んだ端末が片付けられても残る）
+        saved = services.saved()
+        lost = services.drift(saved) if saved else []
+        boot = {"lost": lost, "restored": [], "refused": None}
+        if lost and a.execute:
+            actual = services.content_digest(saved)  # 記録の自己申告（sha256 欄）は信じない
+            if last_boot_digest(Ledger()) == actual:
+                boot["restored"] = services.restore(saved)
+                machine_event(gate, ("service", "boot-units", actual), "restored")
+                after.append(f"起動時の単位を記録どおりに戻した: {', '.join(lost)}")
+            else:
+                boot["refused"] = "記録の中身が、台帳に残る最後の書き込みと合わない"
+                after.append(f"{P('bad', '[失敗]')} 起動時の単位が消えているが、記録が台帳と合わないので戻さない: {', '.join(lost)}")
+                diagnostics.append({"class": "CONTRACT_VIOLATION", "reason": boot["refused"], "evidence": "state/env/boot.json", "next_action": "zeyin env service --boot"})
+        elif lost:
+            after.append(f"起動時の単位が消えている: {', '.join(lost)}（--execute で記録どおりに戻す）")
         got = services.ensure(execute=a.execute)
+        got["boot"] = boot
         if gate and got["did"] == "started":
             machine_event(gate, ("service", "pueued", audit.digest(got["after"])), "started")
         b = got["before"]
         text = f"pueued  {b['state']}  pid {b['pid'] or '—'}  ソケット {'繋がる' if b['listening'] else '繋がらない'}  待ちの仕事 {b['waiting']}"
         if got["did"] == "preview":
-            text += f"\n予行です。片付ける: {', '.join(got['would_remove']) or 'なし'}\n起こすには: zeyin env service --execute"
+            text += f"\n予行です。片付ける: {', '.join(got['would_remove']) or 'なし'}\n起こすには: zeyin env service --execute（{got['would_start']}）"
+            diagnostics.insert(0, {"class": "SPAWN_FAILED", "reason": "pueued が動いていない", "evidence": "socket", "next_action": "zeyin env service --execute"})
         elif got["did"] == "started":
-            text += f"\n片付けた: {', '.join(got['removed']) or 'なし'}\n起こした: pid {got['after']['pid']}"
-        return Out(got, exit=0 if got["did"] in ("nothing", "started") else 1, outcome={"nothing": "ok", "started": "started"}.get(got["did"], "preview"), text=text,
-                   diagnostics=[] if got["did"] != "preview" else [{"class": "SPAWN_FAILED", "reason": "pueued が動いていない", "evidence": "socket", "next_action": "zeyin env service --execute"}])
+            text += f"\n片付けた: {', '.join(got['removed']) or 'なし'}\n起こした: pid {got['after']['pid']}（{got['via']}）"
+        text += "".join("\n" + line for line in after)
+        bad = got["did"] not in ("nothing", "started") or (lost and not boot["restored"])
+        return Out(got, exit=1 if bad else 0, outcome={"nothing": "ok", "started": "started"}.get(got["did"], "preview") if not boot["restored"] else "restored", text=text,
+                   diagnostics=diagnostics)
     if a.what == "rebuild":
         from ..supply import rebuild
         gate = machine_gate("機械の作り直し") if a.execute else None
@@ -730,7 +851,9 @@ def cmd_backup(a) -> Out:
         machine_event(gate, ("backup", a.snapshot, audit.digest(got)), "restored" if got["ok"] else "failed")
         proof = got["ledger"] or {}
         return Out(got, exit=0 if got["ok"] else 70, outcome="restored" if got["ok"] else "failed",
-                   text=f"戻した: {got['to']}  ファイル {got['files']} 件\n台帳 {proof.get('events', '—')} 件・整合 {proof.get('integrity', '—')}・鎖 {proof.get('chain', '—')}\n次: {got['next']}" + (f"\n{got['note']}" if got["note"] else ""))
+                   text=f"戻した: {got['to']}  ファイル {got['files']} 件\n台帳 {proof.get('events', '—')} 件・整合 {proof.get('integrity', '—')}・鎖 {proof.get('chain', '—')}"
+                        + (f"\n今の世代として始め直した: 承認 {len(got['sealed']['revoked'])} 件を取り消し、動いていた run {len(got['sealed']['stopped'])} 件を止めた（続けるなら今の許可で）" if got.get("sealed") else "")
+                        + f"\n次: {got['next']}" + (f"\n{got['note']}" if got["note"] else ""))
     got = backup.run(Ledger())
     return Out(got, exit=0 if got["ok"] else 70, outcome="done", text=f"退避して、復元で確かめた: 台帳 {got['restored']['events']} 件・整合 {got['restored']['integrity']}・鎖 {got['restored']['chain']}\n{got['note']}")
 
@@ -747,6 +870,52 @@ def cmd_watch(a) -> Out:
     mark = {"ok": P("ok", "[良し]"), "warn": P("wait", "[注意]"), "fail": P("bad", "[失敗]"), "skip": "[省略]"}
     lines = [f"{mark[r['level']]} {r['check']:<13} {r['detail']}" + (f"  → {r['next']}" if r["next"] and r["level"] != "ok" else "") for r in got["checks"]]
     return Out(got, outcome="pass" if got["ok"] else "fail", exit=0 if got["ok"] else 1, text="\n".join(lines) + f"\n\n失敗 {got['fails']}  注意 {got['warns']}  （state/watch.json に残した）")
+
+
+def cmd_acceptance(a) -> Out:
+    import subprocess
+    import tempfile
+    from ..govern import acceptance as accept
+    try:
+        if a.what == "history":
+            got = accept.history()
+            rows = [[r["at"] or "—", r["version"] or "—", (r["head"] or "—")[:9], "合格" if r["ok"] else "不合格" if r.get("counts") else "壊れた",
+                     " ".join(f"{k} {v}" for k, v in (r.get("counts") or {}).items() if v)] for r in got["runs"]]
+            text = table(rows, ["流した時", "版", "複製の版", "結果", "数"]) if rows else "まだ流していない（zeyin acceptance --fresh REPO）"
+            text += f"\n\n日数 {len(got['days'])}（{', '.join(got['days'][-5:])}）  番号 {len(got['items'])}"
+            if got["missing_records"]:
+                text += f"\n{P('bad', '[失敗]')} 台帳にあるのに記録が無い回: {', '.join(got['missing_records'][:5])}（消した回がある）"
+            bad = bool(got["missing_records"])
+            return Out(got, outcome="fail" if bad else "pass", exit=1 if bad else 0, text=text,
+                       diagnostics=[{"class": "CONTRACT_VIOLATION", "reason": "受入の記録が消えている", "evidence": "state/acceptance", "next_action": "zeyin audit verify"}] if bad else [])
+        catalogue = Path(a.catalogue) if a.catalogue else home() / "acceptance.json"
+        only = [x.strip() for x in a.only.split(",") if x.strip()] if a.only else None
+        with tempfile.TemporaryDirectory(prefix="zeyin-acceptance-src-") as tmp:
+            if a.fresh:
+                if a.source:
+                    raise Usage("--source と --fresh は片方だけ")
+                done = subprocess.run(["git", "clone", "-q", *(["--branch", a.ref] if a.ref else []), a.fresh, str(Path(tmp) / "r")],
+                                      capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+                if done.returncode:
+                    raise accept.AcceptError(f"複製できない: {done.stderr.strip()[-200:]}")
+                source = Path(tmp) / "r"
+            elif a.source:
+                source = Path(a.source)
+            else:
+                raise Usage("試験の入った置き場を --source DIR か --fresh REPO で渡す")
+            got = accept.run(catalogue, source, only=only, python=a.python, principal=policy.principal())
+        if a.fresh:
+            got["source"]["path"] = f"{a.fresh}（まっさらな複製{'・' + a.ref if a.ref else ''}）"
+    except accept.AcceptError as e:
+        return Out({"error": str(e)}, outcome="fail", exit=1, text=f"{P('bad', '[失敗]')} {e}",
+                   diagnostics=[{"class": "CONTRACT_VIOLATION", "reason": str(e), "evidence": "acceptance", "next_action": "zeyin acceptance history"}])
+    name = {"pass": P("ok", "[合格]"), "fail": P("bad", "不合格"), "part": P("wait", "一部"), "manual": "手で", "missing": "無い"}
+    rows = [[r["id"], name[r["state"]], r["reason"]] for r in got["items"]]
+    c = got["counts"]
+    text = table(rows, ["番号", "結果", "理由"]) + (f"\n\n合格 {c['pass']}  不合格 {c['fail']}  一部 {c['part']}  手で {c['manual']}  無い {c['missing']}"
+                                                f"\n版 {got['version']}  複製 {(got['source']['head'] or '—')[:12]}{'（未保存の変更あり）' if got['source']['dirty'] else ''}"
+                                                f"\n{got.get('record', '残していない')}")
+    return Out(got, outcome="pass" if got["ok"] else "fail", exit=0 if got["ok"] else 1, text=text)
 
 
 def cmd_mcp(a) -> Out:
@@ -931,6 +1100,13 @@ COMMANDS = {
     "gate": ("確かめる", "ゲートごとの判定と、指摘の原文を見る", "RUN", _args(arg("run")), cmd_gate, "0", "zeyin gate R-code", "verify"),
     "audit": ("確かめる", "監査の記録を見る・鎖と控えを照合する", "show | verify | checkpoint", _args(arg("what", choices=["show", "verify", "checkpoint"]), arg("--run"), arg("--limit", type=int, default=40)), cmd_audit, "0  70 改竄か欠け", "zeyin audit verify", "status"),
     "selfcheck": ("確かめる", "スーツ自身を点検する（通信なし）", "[--tests]", _args(F("--tests")), cmd_selfcheck, "0 合格  1 不合格", "zeyin selfcheck", "version"),
+    "standards": ("確かめる", "基準の確認・重大度の確定・盲検の2回の結果を照合する",
+                  "list | confirm --file JSON --execute | calibrate --file JSON --rounds JSON JSON",
+                  _args(arg("what", choices=["list", "confirm", "calibrate"]), arg("--file"), arg("--rounds", nargs=2), F("--execute")),
+                  cmd_standards, "0 成功  1 校正不合格  10 拒否", "zeyin standards list", "review, gate"),
+    "review": ("決める", "G3 の基準と成果物を表示し、本人が条文ごとに審査する", "RUN [--candidate ID --pass ID ... --fail ID ...]",
+               _args(arg("run"), arg("--candidate"), arg("--pass", dest="passing", nargs="+", default=[]), arg("--fail", nargs="+", default=[])),
+               cmd_review, "0 表示・合格  1 却下  10 拒否", "zeyin review R-code", "gate, verify, accept, reject"),
     "accept": ("決める", "合格した候補を採用する（本人だけ）。採用の前に、証拠から計算し直す", "RUN [--branch]", _args(arg("run"), F("--branch")), cmd_accept, "0 採用  1・2 計算し直して不合格・検証不能", "zeyin accept R-code --branch", "verify, reject"),
     "reject": ("決める", "全ゲート合格の物でも却下する（本人だけ）", "RUN [--why 理由]", _args(arg("run"), arg("--why")), cmd_reject, "0", 'zeyin reject R-code --why "名前が長い"', "rule"),
     "rule": ("決める", "却下を、次から自動で落とす規則に変える", "list | propose --id ID --pattern 式 --fail 例 --pass 例 | confirm ID | off ID",
@@ -955,6 +1131,9 @@ COMMANDS = {
     "push-check": ("供給", "外へ送る前に、送り先・秘密・私的な語・履歴を調べる", "[--remote R] [--expect 所有者/名前] [--base 版]", _args(arg("--repo"), arg("--remote", default="origin"), arg("--expect"), arg("--base")), cmd_push_check, "0 送ってよい  10 送らない", "zeyin push-check --remote origin", "version"),
     "watch": ("調べる", "見張り：台帳の鎖・結果不明の変更・常駐・作業環境・配布先・席の期限・空きを、何も変えずに点検して残す", "[--last]",
               _args(F("--last")), cmd_watch, "0 失敗なし  1 失敗あり（--last では古すぎる時も）", "zeyin watch", "status, doctor, env service --boot"),
+    "acceptance": ("調べる", "受入試験：番号ごとに目録の試験を流し、流した回を日付つきで全部残す。別の日の回と比べる", "[run] [--catalogue F] (--source DIR | --fresh REPO [--ref R]) [--only A-01,F-02] [--python PY] | history",
+               _args(arg("what", nargs="?", default="run", choices=["run", "history"]), arg("--catalogue"), arg("--source"), arg("--fresh"), arg("--ref"), arg("--only"), arg("--python")),
+               cmd_acceptance, "0 不合格なし  1 不合格あり・記録が消えている", "zeyin acceptance --fresh ~/src/zeyin-agent", "watch, audit verify"),
     "mcp": ("始める", "MCP が使える AI から ZEYIN に乗る入口。子は bridge として動き、本人だけの操作は出さない", "[serve] | config [--host claude|codex|opencode|json]",
             _args(arg("what", nargs="?", default="serve", choices=["serve", "config"]), arg("--host", default="claude")), cmd_mcp, "0  64 host が違う",
             "zeyin mcp config --host claude", "status, stop"),
@@ -975,8 +1154,8 @@ TOP = """ZEYIN Agent    依頼を予行し、根拠を確認して採用する
 始める    team  studio  rp  team-research  novel
 追う      status  run show  run resume  run swap
 止める    stop RUN  stop --now RUN  stop --all
-確かめる  verify  gate  history  audit  selfcheck
-決める    accept  reject  approval  approve  effect
+確かめる  verify  gate  standards  history  audit  selfcheck
+決める    review  accept  reject  approval  approve  effect
 構築      env plan  env apply  env verify  launchers  backup
 調べる    doctor  version  help  completion
 
@@ -1115,13 +1294,17 @@ def main(argv=None) -> int:
     P = Paint.of(sys.stdout, plain or as_json)
     if argv and argv[0] in ("--version", "-V"):
         argv[0] = "version"
-    if not argv and not wants_help:
+    if as_json and tui:
+        return emit("status", bad("CONTRACT_VIOLATION", "--json と --tui は併用できない", exit=64), True)
+    if as_json and not argv and not wants_help:
+        argv = ["status"]
+    if not wants_help and (not argv or (tui and argv == ["status"])):
         if tui:
             from .tui import run as screen
             return screen()
         if sys.stdin.isatty() and sys.stdout.isatty():
             from .repl import run as talk
-            return talk()
+            return talk(plain=plain)
         print(TOP)
         return 0
     if wants_help or argv[0] == "help":

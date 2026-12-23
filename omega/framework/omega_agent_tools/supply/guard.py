@@ -124,8 +124,25 @@ def push_check(root: Path, remote: str, *, expect: str | None = None, base: str 
     problems = []
     if where["visibility"] != "private" and where["name"] != expect:
         problems.append(f"送り先が公開か、確かめられない: {where['name'] or remote}")
-    findings = scan(root, only=changed(root, base) if base else None) + (history(root, base) if base else [])
+    findings = scan(root, only=changed(root, base) if base else None)
+    if base:  # 変えたファイルでも、base の同じファイルに同じ行があれば、もう出ている。足した行は scan と history の両方が見る
+        findings = [f for f in findings if not _out_at(root, base, f)] + history(root, base)
     return {"ok": not problems and not findings, "destination": where, "problems": problems, "findings": findings}
+
+
+def _out_at(root: Path, base: str, finding: dict) -> bool:
+    """見つかった行が、base の時点で同じファイルに同じ形で出ていたか。行の無い指摘（種類・名前・許諾）はいつも数える。"""
+    if finding["line"] < 1 or finding["file"] == ".":
+        return False
+    path = root / finding["file"]
+    try:
+        now = path.read_bytes().decode("utf-8", "replace").splitlines()[finding["line"] - 1]
+    except (OSError, IndexError):
+        return False
+    done = subprocess.run(["git", "show", f"{base}:{finding['file']}"], cwd=root, capture_output=True)
+    if done.returncode:
+        return False  # base に無いファイル
+    return now in done.stdout.decode("utf-8", "replace").splitlines()
 
 
 def changed(root: Path, base: str) -> list[Path]:

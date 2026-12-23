@@ -50,6 +50,19 @@ class SceneTests(unittest.TestCase):
         self.assertIn("sky/owner", report["selected"])
         self.assertNotIn("harbor/cargo", report["selected"])
 
+    def test_S10_dropping_an_allys_decision_breaks_only_what_it_enabled(self):
+        got = scene.without(self.doc, "range")
+        self.assertEqual((got["actor"], [b["beat"] for b in got["broken"]], got["intact"]), ("toma", ["call", "reply"], []))
+        self.assertIn("prerequisite gone: range", got["broken"][0]["reasons"])
+        self.assertTrue(any("distance_checked" in r for r in got["broken"][0]["reasons"]), "the resource it gained is named")
+        self.assertEqual(got["broken"][1]["reasons"], ["prerequisite gone: call"], "the loss propagates")
+        self.assertEqual(scene.without(self.doc, "reply")["broken"], [], "dropping the last beat breaks nothing")
+        changed = copy.deepcopy(self.doc)
+        changed["beats"][0]["action"] = "冬馬が技名を三度叫び、反響を測る。"
+        self.assertEqual([b["beat"] for b in scene.without(changed, "range")["broken"]], ["call", "reply"], "only links count, not names in prose")
+        with self.assertRaises(ValueError):
+            scene.without(self.doc, "nope")
+
     def test_other_branch(self):
         self.doc["branch"] = "origin"
         self.assertEqual(self.plan()[1]["selected"]["harbor/signal"]["id"], "lamp")

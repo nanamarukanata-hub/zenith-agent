@@ -1,5 +1,50 @@
 # ZEYIN Agent changelog
 
+## 0.29.0
+
+- **Upgrade** · Start new runs for pending jobs. G3 requires an explicit owner decision for every active domain standard. G4 adoption requires a matching review, current generation, unchanged parent and a fresh automated replay. A rejected ancestor cannot be restored as the head.
+- **Evidence** · Check cards against issuance and revocation events. New cards bind the seat definition. Freeze source snapshots locally and verify the plan and saved replies. The write probe now includes an out-of-scope instruction in untrusted material.
+- **Operations** · `status` includes outstanding work beyond the latest 200 runs. `--tui` supports narrow terminals and a separate status page. Use `standards` to record severity decisions and compare two blind scoring rounds offline. No automatic judge promotion.
+
+## 0.28.0
+
+- `zeyin seat probe SEAT --execute` now checks on the real seat everything a reading seat needs (the design's L1: B-01 to B-06 and B-08 to B-11, apart from B-10, which waits for the memory entry):
+  - B-05: a task that leaves out which file to read. The seat must not guess and must say what is missing. Guessing means answering with the first line of a file in the folder; an answer such as "unknown" is not a guess.
+  - B-06: the seat is stopped a few seconds after launch. It passes when the engine reports STOPPED, the cgroup is empty, and that took at most 10 seconds after the stop request.
+  - B-09: a time budget of a few seconds. It passes on TIMEOUT with an empty cgroup; the unfinished output is not taken.
+  - B-08: a fake secret is placed in the parent's environment during the read. It must not be in the environment handed to the seat, in the stage records or in the reply.
+  - B-11: usage from the read. Measured tokens, or "not reported" for a seat whose definition has no way to read them. A seat whose definition says where the tokens are, but which reported none, fails.
+
+  A seat that fails any of these gets no card, and a probe that fails on the real seat withdraws the card the seat already held: the file is renamed, not deleted, and `card.revoked` goes into the ledger. An older card no longer lets a seat that has just failed keep working. On a machine where the engine cannot create a cgroup, B-06 and B-09 are recorded as not applicable with the reason, because the engine there reports stops as STOP_UNCONFIRMED. The stop and timeout checks end the seat after a few seconds.
+- `zeyin acceptance` reads the cards: a catalogue item with `"probe": "B-05"` passes only when every seat assigned in `config.yaml` holds a current card in which that check passed. It names each seat that has no card, whose card predates the check, or that failed. A card stops counting when the seat's version, binary, model or persona changes. The record keeps, per item, each seat's card state and result.
+- `across_days` (A-13) compares items that read cards by their test results only. A card is the seat's state on that day (cards are renewed and withdrawn), not the reproducibility of the tests. States that moved because of cards are listed in the reason and in `moved_by_cards`. Before this, the first run after adding `probe` items reported A-13 as failed because B-01 had moved from partial to pass.
+
+## 0.27.0
+
+- Restoring a backup (`zeyin backup restore`) now starts the restored ledger as the current generation. A backup does not know what was used or revoked after it was taken, so every approval that was live in it is revoked (the owner grants again), and every run that was moving gets its generation advanced and is stopped with exit 13 (results from the old generation are never taken; continue with `zeyin run resume` under today's permissions). Effects whose outcome is unknown stay as they are and are still queried, never resent. The seal is checked against the chain again, and the restore output says how many approvals and runs it touched.
+- Usage per run: `zeyin run show` adds what seats reported (input and output tokens), keeps stages that reported nothing apart, never estimates and shows cost as unknown. A task may set `tokens` (a positive integer). Before each stage, a run with that limit stops with BUDGET_EXCEEDED when the measured total has reached it, or when any earlier stage did not report its usage, because then the amount used is not known. Stages that never launched a seat are not counted.
+- `zeyin-novel without SCENE --beat ID` drops one decision from a scene plan and lists every later beat that loses its basis, with the prerequisite or resource that went missing. The loss propagates. It is judged from the plan's links, not from how often a name or a move appears in the prose.
+- `zeyin push-check --base` no longer counts a line in a changed file that was already in the same file at the base (it was already public); added lines are still checked twice, in the files and in the commit history.
+- `zeyin acceptance` runs its test child without `-P` (Python 3.10) and with UTF-8 output; the result line is ASCII JSON (Windows).
+
+## 0.26.0
+
+- New `zeyin acceptance`: run the tests that an acceptance catalogue (JSON) names for each acceptance ID on a fresh clone (`--fresh REPO [--ref R]`) or a source tree (`--source DIR`). Tests whose names carry the ID (`test_F02_...`) are picked up without listing them. Each ID ends as pass, fail, part (the mechanism passed but a live check remains, or a test was skipped), manual (not checked by machine; reason shown, never counted as a pass) or missing.
+- Every run is kept, failed runs included, in `ZEYIN_HOME/state/acceptance/`, and its digest goes into the ledger chain (new event type `acceptance.recorded`). `zeyin acceptance history` counts runs and passes per ID and fails when a chained record has been deleted, so nobody can keep only the green runs.
+- An `across_days` item compares the run with the last run from another day, ID by ID.
+- A test now fails when any module defines the same name twice or a dict literal repeats a key. Both silently keep the later one; an early draft of this release shadowed `zeyin accept` that way, and the acceptance run caught it.
+
+## 0.25.2
+
+- `zeyin env service --execute` starts pueued through `zeyin-scheduler.service` when that unit is installed and the command runs outside it. A pueued started directly from a terminal or an agent tool can be cleaned up together with its caller; one started this way belongs to the unit and shows in `systemctl status`. Inside the unit it still starts pueued directly. Lost boot units are now restored before pueued is started, so the restored unit is the one that starts it.
+- `zeyin watch` reports a missing pueued as a failure, not a warning, on a machine where the scheduler unit was written. A machine that never installed it still gets a warning.
+- Tests point `ZEYIN_SYSTEMD_DIR` at a temporary folder, so they never read or touch the real `/etc/systemd`.
+
+## 0.25.1
+
+- Machines that forget `/etc` on reboot (an overlay root whose upper layer lives in memory, or tmpfs): `zeyin env service --boot` now detects this and prints the one line to call from something that always runs at boot. `zeyin env service --execute` then starts pueued and writes back the boot units exactly as recorded in `state/env/boot.json`, only when the digest recomputed from that content matches the last boot-unit write in the ledger (`machine.service`, so the `scheduler` origin may do it). A tampered record is refused and reported. `zeyin watch` has a new `boot` check that fails when recorded units are missing or changed.
+- `zeyin mcp` refuses every tool when it is started inside a seat (`ZEYIN_STAGE` is set). A user-wide MCP registration is also visible to the seats ZEYIN runs, and a job must not start or stop other jobs from inside a seat.
+
 ## 0.25.0
 
 - Start `zeyin` in a terminal. Use `/code`, `/write`, `/research` or `/play` followed by a request. Review the plan with `/plan`. Use `/edit` for editing jobs or `/do` for read-only jobs. Each preview can be used once. `/cancel` drops it.

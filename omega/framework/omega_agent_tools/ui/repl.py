@@ -51,6 +51,7 @@ GUIDE = """対話モード
   /do              読み取り実行    /edit            編集を許可して実行
   /last            直近の仕事      /gates           直近の判定
   /history         候補の履歴      /check           再検証
+  /review          条文ごとの審査  /board          全体の状態
   /seats           席の一覧        /help            全命令
   /exit            終了"""
 JOBS = {"/code": "team", "/write": "studio", "/research": "team-research", "/play": "rp"}
@@ -114,6 +115,29 @@ class Desk:
             print("ショートカットの配役（この対話のみ）")
             for role in sorted(roles):
                 print(f"  {role:14} {self.roles.get(role, '設定に従う')}")
+        elif line == "/board":
+            self.dispatch("status", [])
+        elif line == "/review":
+            if not self.last:
+                print("run show RUN で候補を選択")
+                return True
+            view = cli.call("review", [self.last])
+            cli.emit("review", view, False)
+            if view.exit or view.result["review"] or view.result["state"] != "passed" or cli.policy.principal() != "owner":
+                return True
+            marks = {"y": [], "n": []}
+            for rule in view.result["standards"]:
+                ans = input(f"{rule['id']} {rule['text']} [y 合格 / n 却下 / 他 中止] > ").strip()
+                if ans not in marks:
+                    print("審査を保存せずに戻った")
+                    return True
+                marks[ans].append(rule["id"])
+            args = [self.last, "--candidate", view.result["candidate"]]
+            for answer, flag in (("y", "--pass"), ("n", "--fail")):
+                if marks[answer]:
+                    args.extend([flag, *marks[answer]])
+            if input(f"却下 {len(marks['n'])} 件。審査を確定するには yes > ").strip() == "yes":
+                self.dispatch("review", args)
         elif line == "/menu":
             print(GUIDE)
         elif line == "/seats":
@@ -146,8 +170,8 @@ class Desk:
         return True
 
 
-def run() -> int:
-    cli.P = Paint.of(sys.stdout)
+def run(plain=False) -> int:
+    cli.P = Paint.of(sys.stdout, plain)
     try:
         import readline  # noqa: F401  矢印と履歴（保存はしない）
     except ImportError:

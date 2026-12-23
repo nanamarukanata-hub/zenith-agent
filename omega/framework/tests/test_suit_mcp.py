@@ -9,6 +9,7 @@ import io
 import json
 import os
 import subprocess
+import unittest.mock
 from pathlib import Path
 
 from suit_support import SuitCase
@@ -48,6 +49,14 @@ class 入口(SuitCase):
             mcp._argv("zeyin_brain_query", {"terms": "x", "domain": "everything"})
         got = talk({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "zeyin_approve", "arguments": {}}})
         self.assertEqual(got[0]["error"]["code"], -32601)
+
+    def test_席の中からは使えない(self):
+        with self.assertRaises(mcp.Refused):
+            mcp.call("zeyin_status", {}, env={"ZEYIN_STAGE": "s1"})
+        with unittest.mock.patch.dict(os.environ, {"ZEYIN_STAGE": "s1"}):
+            got = talk({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "zeyin_stop", "arguments": {"all": True}}})
+        self.assertTrue(got[0]["result"]["isError"])
+        self.assertIn("ZEYIN_STAGE", got[0]["result"]["content"][0]["text"])
 
     def test_呼ぶと封筒が返る(self):
         got = talk({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "zeyin_runbook", "arguments": {"name": "stop"}}})
