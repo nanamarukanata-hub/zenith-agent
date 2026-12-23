@@ -997,6 +997,10 @@ def cmd_acceptance(a) -> Out:
     text = table(rows, ["番号", "結果", "理由"]) + (f"\n\n合格 {c['pass']}  不合格 {c['fail']}  一部 {c['part']}  手で {c['manual']}  無い {c['missing']}"
                                                 f"\n版 {got['version']}  複製 {(got['source']['head'] or '—')[:12]}{'（未保存の変更あり）' if got['source']['dirty'] else ''}"
                                                 f"\n{got.get('record', '残していない')}")
+    told = got.get("failures") or {}
+    if told:  # 落ちた試験ごとに、例外の最後の行（全文は記録の failures）
+        last = lambda t: next((l.strip() for l in reversed(t.splitlines()) if l.strip()), "")
+        text += "\n\n落ちた理由:\n" + "\n".join(f"  {k.rsplit('.', 1)[-1]}: {last(v)[:200]}" for k, v in list(told.items())[:10])
     return Out(got, outcome="pass" if got["ok"] else "fail", exit=0 if got["ok"] else 1, text=text)
 
 

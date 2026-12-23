@@ -151,6 +151,15 @@ class 証拠(SuitCase):
         with self.assertRaises(accept.AcceptError):
             accept.load(self.book)
 
+    def test_落ちた試験の理由が記録に残る(self):
+        (self.src / "tests" / "test_bad.py").write_text(DEMO.replace("Demo", "Bad").replace("F01_通る", "F02_落ちる").replace("pass\n", "self.assertEqual(1, 2, '理由の印')\n"), encoding="utf-8")
+        self.write({"id": "F-01"}, {"id": "F-02"})
+        got = accept.run(self.book, self.src, check=lambda k: ("part", ""))
+        rows = {r["id"]: r["state"] for r in got["items"]}
+        self.assertEqual((rows["F-01"], rows["F-02"]), ("pass", "fail"))
+        self.assertEqual(list(got["failures"]), ["test_bad.Bad.test_F02_落ちる"])
+        self.assertIn("理由の印", got["failures"]["test_bad.Bad.test_F02_落ちる"])
+
     def test_試験はファイルごとに分けて並べて流す(self):
         (self.src / "tests" / "test_more.py").write_text(DEMO.replace("Demo", "More").replace("F01", "F02"), encoding="utf-8")
         self.assertEqual([sorted(g) for g in accept._split(["a.X.t1", "a.X.t2", "b.Y.t"], 2)], [["a.X.t1", "a.X.t2"], ["b.Y.t"]])

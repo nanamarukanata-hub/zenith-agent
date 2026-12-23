@@ -31,13 +31,19 @@ from . import evidence
 
 STATES = ("pass", "fail", "part", "manual", "missing")
 MARK = "@@ZEYIN-ACCEPTANCE@@"
+WHY = "@@ZEYIN-ACCEPTANCE-WHY@@"
 RUNNER = r'''
 import json, sys, unittest
-got = {}
+got, why = {}, {}
 class Result(unittest.TestResult):
     def addSuccess(self, t): got[t.id()] = "pass"
-    def addFailure(self, t, e): got[t.id()] = "fail"
-    def addError(self, t, e): got[getattr(t, "id", lambda: str(t))()] = "fail"
+    def addFailure(self, t, e):
+        got[t.id()] = "fail"
+        why[t.id()] = self._exc_info_to_string(e, t)[-1500:]
+    def addError(self, t, e):
+        name = getattr(t, "id", lambda: str(t))()
+        got[name] = "fail"
+        why[name] = self._exc_info_to_string(e, t)[-1500:]
     def addSkip(self, t, r): got[t.id()] = "skip"
     def addExpectedFailure(self, t, e): got[t.id()] = "pass"
     def addUnexpectedSuccess(self, t): got[t.id()] = "fail"
@@ -51,9 +57,11 @@ for name in sys.argv[1:]:
         continue
     if len(loader.errors) > before:
         got[name] = "missing"
+        why[name] = str(loader.errors[-1])[-1500:]
         continue
     suite.addTest(found)
 suite.run(Result())
+print("\n''' + WHY + r'''" + json.dumps(why), flush=True)
 print("\n''' + MARK + r'''" + json.dumps(got), flush=True)  # 符号化に関わらず読めるよう ASCII で
 '''
 
@@ -140,21 +148,22 @@ def _split(names: list[str], jobs: int) -> list[list[str]]:
     return groups
 
 
-def run_tests(source: Path, names: list[str], python: str | None = None, timeout: int = 3600, jobs: int | None = None) -> dict[str, str]:
-    """番号の試験を、独立した子（作業場所・HOME は子ごと）に分けて並べて流す。"""
+def run_tests(source: Path, names: list[str], python: str | None = None, timeout: int = 3600, jobs: int | None = None,
+              why: dict | None = None) -> dict[str, str]:
+    """番号の試験を、独立した子（作業場所・HOME は子ごと）に分けて並べて流す。why を渡すと、落ちた試験の理由（例外の末尾）を入れる。"""
     if not names:
         return {}
     jobs = jobs or min(3, os.cpu_count() or 1)
     groups = _split(names, jobs)
     with ThreadPoolExecutor(max_workers=len(groups)) as pool:
-        parts = list(pool.map(lambda g: _run_group(source, g, python, timeout), groups))
+        parts = list(pool.map(lambda g: _run_group(source, g, python, timeout, why), groups))
     out = {}
     for part in parts:
         out.update(part)
     return out
 
 
-def _run_group(source: Path, names: list[str], python: str | None, timeout: int) -> dict[str, str]:
+def _run_group(source: Path, names: list[str], python: str | None, timeout: int, why: dict | None = None) -> dict[str, str]:
     with tempfile.TemporaryDirectory(prefix="zeyin-acceptance-") as tmp:
         # 決まった名前だけを渡す。Windows の子は SYSTEMROOT などが無いと動かない
         keep = ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT")
@@ -173,6 +182,9 @@ def _run_group(source: Path, names: list[str], python: str | None, timeout: int)
     if line is None:
         raise AcceptError(f"試験の結果が読めない（終了コード {done.returncode}）: {done.stderr.strip()[-300:]}")
     got = json.loads(line[len(MARK):])
+    told = next((l for l in reversed(done.stdout.splitlines()) if l.startswith(WHY)), None)
+    if why is not None and told:
+        why.update(json.loads(told[len(WHY):]))
     # 名前で頼んだ試験の結果を、クラスや束で頼んだ分も含めて名前ごとにまとめる
     out = {}
     for name in names:
@@ -387,7 +399,8 @@ def run(catalogue: Path, source: Path, only: list[str] | None = None, python: st
         items = [i for i in items if i["id"] in wanted]
     names = all_tests(source)
     found = {i["id"]: list(dict.fromkeys(list(i.get("tests", [])) + by_name(i["id"], names))) for i in items}
-    results = run_tests(source, sorted({t for ts in found.values() for t in ts}), python=python, jobs=jobs)
+    why: dict[str, str] = {}
+    results = run_tests(source, sorted({t for ts in found.values() for t in ts}), python=python, jobs=jobs, why=why)
     now = now or datetime.now(timezone.utc)
     stamp, today = now.strftime("%Y%m%dT%H%M%S%fZ"), now.strftime("%Y-%m-%d")
     if seen is None and any(i.get("probe") for i in items):
@@ -406,7 +419,7 @@ def run(catalogue: Path, source: Path, only: list[str] | None = None, python: st
     got = {"schema": "zeyin/acceptance@1", "at": now.isoformat(timespec="seconds"), "day": today, "stamp": stamp, "version": __version__,
            "principal": principal, "source": head, "only": sorted(only) if only else None,
            "catalogue": {"path": str(Path(catalogue).resolve()), "sha256": audit.digest(book)}, "counts": counts, "items": rows,
-           "ok": counts["fail"] == 0}
+           "failures": dict(sorted(why.items())), "ok": counts["fail"] == 0}
     if record:
         path = folder() / f"{stamp}.json"
         path.parent.mkdir(parents=True, exist_ok=True)

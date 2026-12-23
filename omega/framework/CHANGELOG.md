@@ -8,6 +8,7 @@
 - **Across days (A-13)** now compares only with an earlier full run of the same commit and the same catalogue. A new commit no longer counts as a reproducibility failure, and it cannot pass on the strength of an older version's run either.
 - **Daily acceptance.** With `acceptance: {fresh: REPO, ref: TAG}` in `config.yaml`, `zeyin env service` also writes a systemd timer that runs acceptance on a fresh clone at 00:30 UTC.
 - **Faster acceptance.** Test files run in parallel child processes (up to 3, `--jobs N`).
+- **Failures are visible.** An acceptance record keeps the end of each failing test's traceback under `failures`, and the screen shows its last line.
 - `zeyin standards calibrate --execute` (owner only) records the comparison, so A-09 and B-12 can be judged. `--samples DIR` lets the owner key their marks by file name.
 - `zeyin standards judge` has the reviewer seat mark 20 samples in one call, with names and order hidden, and writes the sheet `calibrate` reads.
 - A provider CLI that reports no usable auth profile is now classified `AUTH_EXPIRED` instead of `UNKNOWN`; A-02 re-reads the saved raw output of older `UNKNOWN` results with the current rules.
