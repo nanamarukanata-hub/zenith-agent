@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import re
 import signal
@@ -29,12 +30,19 @@ def closed() -> bool:
     return global_flag().exists()
 
 
+def namespace(run_id: str | None = None) -> str:
+    """A stop is local to this installation. Hash the full ID so prefixes and punctuation cannot alias."""
+    root = hashlib.sha256(os.fsencode(home().resolve())).hexdigest()[:24]
+    run = hashlib.sha256(run_id.encode()).hexdigest()[:24] + "-" if run_id is not None else ""
+    return f"zyrun-{root}-{run}"
+
+
 def groups(run_id: str | None = None) -> list[Path]:
     """この run（省略すると全部）の、いま子が入りうる cgroup。"""
-    want = "zeyin-" + (re.sub(r"[^A-Za-z0-9.-]", "_", run_id) + "_" if run_id else "")
+    want = namespace(run_id)
     found = []
     for folder, dirs, _ in os.walk("/sys/fs/cgroup"):
-        found += [Path(folder, d) for d in dirs if d.startswith(want) and not d.startswith("zeyin-probe")]
+        found += [Path(folder, d) for d in dirs if d.startswith(want)]
     return found
 
 

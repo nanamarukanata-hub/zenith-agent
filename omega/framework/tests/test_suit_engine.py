@@ -237,7 +237,7 @@ class 失敗(SuitCase):
     def test_A03_cgroup_が無ければ停止済みと言わない(self):
         r = self.stage([PY, "-c", "import time; time.sleep(60)"], wall_s=1, use_cgroup=False)
         self.assertEqual(r["failure"]["class"], "STOP_UNCONFIRMED")
-        self.assertEqual((self.tmp / "s" / stop.UNWATCHED).read_text(), "ZEYIN_STAGE=t/s/1")
+        self.assertRegex((self.tmp / "s" / stop.UNWATCHED).read_text(), r"^ZEYIN_STAGE=t/s/1/[0-9a-f]{32}$")
 
     def test_A03_cgroup_の外の段は_目印で止めても確かめたとは言わない(self):
         run_id, tag = "R-20261222-000000-aaaaaa", "R-20261222-000000-aaaaaa/01-implementer/1"
