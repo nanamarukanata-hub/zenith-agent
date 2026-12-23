@@ -159,11 +159,23 @@ zeyin mcp config --host claude     # Claude Code へ登録する命令を出す�
 
 ```sh
 zeyin seat probe codex                # 版と旗だけを見る。席は呼ばない
-zeyin seat probe codex --execute      # 使い捨てのフォルダで1回だけ試し、搭乗証を出す
+zeyin seat probe codex --execute      # 合成の依頼で複数回呼び出す。利用枠を消費する
 zeyin seat probe claude --execute --write
 ```
 
 版・実行ファイル・モデル・人格のどれかが変わると、搭乗証は無効になる。取り直すまで、その席は使われない。
+
+## 0.29 へ更新する場合
+
+実行中の仕事を終え、旧版の wheel と状態の退避を保管する。新しい版では既存の採用履歴を読み取れる。以前の未完了の仕事は計画や返答の固定記録がないため、新しく予行する。旧版に戻すときは、その版の退避と組み合わせる。
+
+`zeyin verify RUN` の合格は G0〜G2 の再計算の結果。続いて `zeyin review RUN` で成果物の場所・ハッシュと条文を開く。本人が対話で `run show RUN` → `/review` と入力し、各条文に答える。確定後の修正は新しい候補で行う。採用は `zeyin accept RUN`、却下は `zeyin reject RUN`。停止中でも却下できる。却下しても作成済みの Git の枝は残る。
+
+### 基準と校正
+
+`zeyin standards list --json` の result にある version と levels を JSON ファイルの最上位に写し、全条文の重大度を確認する。値は fatal、must_fix、optional、pre_existing のいずれか。本人が `zeyin standards confirm --file levels.json --execute` で確定する。本人審査で参照する重大度であり、自動検査の禁止事項は緩めない。審査後に基準が変わった候補は再提出する。
+
+`zeyin standards calibrate --file truth.json --rounds first.json second.json` は、採点済みの表を照合する。各ファイルは標本本文の SHA-256（小文字の16進数64桁）をキーにした JSON オブジェクト。本人の表は pass 10件と reject・fatal 合計10件（fatal 必須）。2回の採点表は同じ20件を pass・reject で記録する。本人の表を審査役に渡さず、各回を独立に採点する。両回とも致命的な見逃し0、誤り1件以内、判定のぶれ0が合格。結果は助言に限る。
 
 ## 外す
 

@@ -361,13 +361,21 @@ class 停止と再開(SuitCase):
 
 
 class 採用と反映(SuitCase):
+    def review(self):
+        from omega_agent_tools.engine import decisions
+        cid = self.cand()
+        rules = decisions.checklist(self.ledger.candidate(cid), self.ledger)
+        decisions.review(self.ledger, self.run_id, cid, [r["id"] for r in rules], [], principal="owner")
+
     def cand(self):
         return self.ledger.status(self.run_id)["candidates"][-1]["id"]
 
     def test_S02_同じ親からの競合は上書きしない(self):
         self.go()
+        self.review()
         a = self.cand()
         self.go()
+        self.review()
         b = self.cand()
         self.ledger.adopt(b)
         with self.assertRaisesRegex(Conflict, "先に別の候補"):
@@ -376,6 +384,7 @@ class 採用と反映(SuitCase):
 
     def test_S03_監査に書けなければ採用も取り消す(self):
         self.go()
+        self.review()
         real = self.ledger.event
         self.ledger.event = lambda kind, **k: (_ for _ in ()).throw(OSError("disk full")) if kind == "owner.accepted" else real(kind, **k)
         with self.assertRaises(OSError):
@@ -398,9 +407,11 @@ class 採用と反映(SuitCase):
 
     def test_A10_全部合格でも本人が却下でき_次からは親へ戻る(self):
         self.go()
+        self.review()
         first = self.cand()
         self.ledger.adopt(first)
         self.go()
+        self.review()
         second = self.cand()
         self.ledger.adopt(second)
         self.ledger.reject(second, reason="気に入らない")
@@ -410,6 +421,7 @@ class 採用と反映(SuitCase):
 
     def test_S04_反映の応答が消えたら_送り直さず確かめる(self):
         self.go()
+        self.review()
         self.ledger.adopt(self.cand(), effect={"target": "git.branch"})
         eid = self.ledger.status(self.run_id)["effects"][0]["id"]
         with self.assertRaises(PermissionError):

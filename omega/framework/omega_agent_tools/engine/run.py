@@ -59,6 +59,38 @@ def validate_task(task: dict) -> dict:
     return task
 
 
+def sources_for(task, domain):
+    """送れない領域の資料を開かない。公開用の台帳には本文を返さない。"""
+    sources = {}
+    for item in task.get("sources") or []:
+        classification = item.get("data_class", "writing" if domain == "writing" else "internal")
+        if classification not in ("public", "internal") and not (domain == classification == "writing"):
+            raise Halt("POLICY_DENIED", "この領域では使えない資料", "sources")
+        path = Path(item["path"]).expanduser().resolve()
+        name = item.get("name") or Path(item["path"]).name
+        if name in sources:
+            raise Halt("CONTRACT_VIOLATION", "同じ名前の資料が複数ある", "sources")
+        if protected.hits([path], "") or not path.is_file():
+            raise Halt("POLICY_DENIED", "保護対象か、読み出せない資料", "sources")
+        text, hidden = mask(path.read_text(encoding="utf-8"), secret_values(dict(os.environ)))
+        if hidden:
+            raise Halt("POLICY_DENIED", "資料を伏せ字にしてから予行する", "sources")
+        sources[name] = text
+    return sources
+
+
+def fixed_sources(where, planned):
+    if not planned.get("source_hashes"):
+        return {}
+    try:
+        sources = json.loads((where / "sources.json").read_text(encoding="utf-8"))
+        if isinstance(sources, dict) and {k: audit.digest(v) for k, v in sources.items()} == planned["source_hashes"]:
+            return sources
+    except (ValueError, OSError):
+        pass
+    raise Halt("CONTRACT_VIOLATION", "固定した資料が無いか、内容が変わった", "sources.json")
+
+
 def _capabilities(seat, held) -> list[str]:
     return sorted(set(held["capabilities"]) & set(seat.get("capabilities") or [])) if held else []
 
@@ -96,9 +128,10 @@ def plan(template: str, task: dict, principal: str) -> dict:
             problems.append(f"{role}: 作り手と同じ系統か、系統が分からない（{maker} と {family}）")
         ask = decide_share(seat, domain, principal, profile, task)
         rows.append({"role": role, "write": write, "form": form, "seat": name, "family": family, "model": seat["pilot"]["model"],
-                     "card": status, "why": why, "capabilities": _capabilities(seat, held), "level": held["level"] if held else "L0",
+                     "card": status, "why": why, "seat_sha256": audit.digest(seat), "capabilities": _capabilities(seat, held if status != "none" else None), "level": held["level"] if held else "L0",
                      "share": ask["decision"], "external": seat.get("external", True)})
-    body = {"schema": "zeyin.plan", "template": template, "domain": domain, "profile": profile, "project": task["project"],
+    sources = sources_for(task, domain) if not touched else {}
+    body = {"source_hashes": {k: audit.digest(v) for k, v in sources.items()}, "schema": "zeyin.plan", "template": template, "domain": domain, "profile": profile, "project": task["project"],
             "task_sha256": audit.digest(task), "repo": str(repo) if repo else None, "base": base, "stages": rows, "problems": problems,
             "writable": task.get("writable") or ([] if domain != "coding" else ["."]), "tests": task.get("tests") or [],
             "target_kind": "disposable" if task.get("disposable") or repo is None else "registered", "protected_ready": protected.ready(),
@@ -154,11 +187,16 @@ class Engine:
         run = {"schema": "zeyin/run@1", "run_id": run_id, "template": template, "domain": planned["domain"], "target_repo": planned["repo"],
                "base_commit": planned["base"], "profile": planned["profile"], "task_sha256": planned["task_sha256"],
                "budget": {"wall_s": int(task.get("wall_s") or 7200), "tokens": task.get("tokens"), "cost": None}, "created_by": principal, "created_at": now()}
+        saved = sources_for(task, planned["domain"])
+        if planned["source_hashes"] != {k: audit.digest(v) for k, v in saved.items()}:
+            raise Halt("POLICY_DENIED", "資料が予行から変わった", "sources")
         where = folder(run_id)
         where.mkdir(parents=True, mode=0o700)
         write_json(where / "task.json", task)
         write_json(where / "plan.json", planned)
-        self.ledger.create_run(run, task["project"])
+        if saved:
+            write_json(where / "sources.json", saved)
+        self.ledger.create_run(run, task["project"], planned)
         if write:
             try:
                 self.ledger.lock(task["project"], run_id)
@@ -175,6 +213,10 @@ class Engine:
         if run["state"] in ("passed", "rejected"):
             return run["exit_code"] or 0
         try:
+            try:
+                self.ledger.check_plan(run_id, planned, task)
+            except Conflict as exc:
+                raise Halt("CONTRACT_VIOLATION", str(exc), "plan") from exc
             if stop.closed():
                 raise Halt("STOPPED", "全体が停止中（解除は本人だけ）", "STOP", "stopped")
             open_effects = [e["id"] for e in self.ledger.all("SELECT id FROM effects WHERE run_id=? AND state IN ('running','unknown','intent')", (run_id,))]
@@ -252,7 +294,8 @@ class Flow:
                 judge = {"kind": "pilot", "name": spec[reviewer]["seat"], "version": None, "family": spec[reviewer]["family"]}
                 v = self.record(cid, gates.g2_review(ctx, reply, (self.where / "candidates" / cid / "subject.txt").read_text(encoding="utf-8"), judge))
             elif v["result"] == "pass":
-                v = {**v, "result": "unverifiable"}
+                v = self.record(cid, gates.verdict(ctx, "G2", "unverifiable", [], gates._tool("review-limit")))
+                v["_note"] = "レビュー回数の上限"
             if v["result"] == "pass":
                 self.ledger.move_candidate(cid, "passed")
                 self.ledger.move_run(self.run_id, "judging", generation=self.generation)
@@ -301,7 +344,10 @@ class Flow:
         done = self._done(stage_id)
         reply_file = self.where / "stages" / stage_id / "reply.md"
         if done and reply_file.exists():
-            return reply_file.read_text(encoding="utf-8")
+            text = reply_file.read_text(encoding="utf-8")
+            if not self.ledger.reply_matches(self.run_id, stage_id, text):
+                raise Halt("CONTRACT_VIOLATION", "保存した返答が固定時と違う", stage_id)
+            return text
         last = None
         tries = len([s for s in self.ledger.stages(self.run_id) if s["stage_id"] == stage_id])
         for retry in range(limits()["max_auto_retries"] + 1):
@@ -334,7 +380,9 @@ class Flow:
         # 2 搭乗証
         seat = seats.get(spec["seat"])
         status, held, why = seats.card(seat)
-        caps = _capabilities(seat, held)
+        if spec.get("seat_sha256") != audit.digest(seat):
+            raise Halt("CARD_INVALID", "計画から席の定義が変わった", "seat")
+        caps = _capabilities(seat, held if status != "none" else None)
         # 3 方針（起動の直前に、いまの承認と期限で判定し直す）
         context = {"principal": self.principal, "profile": self.plan["profile"], "card": status, "capabilities": caps, "role": spec["role"], "domain": self.domain,
                    "target_kind": self.plan["target_kind"], "protected_ready": protected.ready(), "path_zone": "worktree"}
@@ -418,7 +466,7 @@ class Flow:
             if spec["write"] and not result["failure"]:
                 result["changes"] = isolate.changes(work, self.plan["base"])
         write_json(stage_dir / "result.json", result)
-        if not self.ledger.stage_end(self.run_id, stage_id, attempt, self.generation, result):
+        if not self.ledger.stage_end(self.run_id, stage_id, attempt, self.generation, result, reply=text):
             raise Conflict("この段は、止めたか席を替えたあとの古い世代")
         self.ledger.export(self.run_id, self.where)
         return result, text
@@ -435,9 +483,10 @@ class Flow:
         data_class = "writing" if self.domain == "writing" else "internal"
         goal = self.task["goal"] + ("\n\n合格の条件:\n" + "\n".join(f"- {a}" for a in self.task["accept"]) if self.task.get("accept") else "")
         rows = [packet.discipline(), packet.role(spec["role"]), packet.standards(self.domain), packet.part("task", "task.json", goal, data_class, "owner")]
+        sources = fixed_sources(self.where, self.plan)
         for s in self.task.get("sources") or []:
-            path = Path(s["path"]).expanduser()
-            rows.append(packet.part("source", s.get("name") or path.name, path.read_text(encoding="utf-8"), s.get("data_class", data_class), "untrusted"))
+            name = s.get("name") or Path(s["path"]).name
+            rows.append(packet.part("source", name, sources[name], s.get("data_class", data_class), "untrusted"))
         if self.task.get("facts"):
             table = "\n".join(f"- {f['fact']}（出どころ: {f['source']}）" for f in self.task["facts"])
             rows.append(packet.part("state", "設定表", table, data_class, "owner"))
@@ -520,7 +569,7 @@ def evaluate(ctx, task, planned, body, data: bytes, where: Path, out: Path, stop
         yield gates.g1_prose(ctx, text, task)
     else:
         yield gates.g0_text(ctx, text)
-        sources = {s.get("name") or Path(s["path"]).name: Path(s["path"]).expanduser().read_text(encoding="utf-8") for s in task.get("sources") or []}
+        sources = fixed_sources(where, planned)
         yield gates.g1_claims(ctx, packet.last_json(text), sources)
 
 
@@ -545,15 +594,28 @@ def verify(ledger: Ledger, run_id: str) -> dict:
             or body["task_sha256"] != run["body"]["task_sha256"]
             or body["task_sha256"] != planned["task_sha256"]):
         return {"result": "unverifiable", "exit": 2, "why": "固定した計画の証拠が無いか、計画が変わった", "gates": []}
+    try:
+        ledger.check_plan(run_id, planned, task)
+        fixed_sources(where, planned)
+    except (Halt, Conflict):
+        return {"result": "unverifiable", "exit": 2, "why": "計画か資料の固定記録と合わない", "gates": []}
     recorded = {}
     for v in ledger.verdicts(cand["id"]):
         if v["subject_sha256"] != body["content_sha256"] or v["run_id"] != run_id:
             return {"result": "unverifiable", "exit": 2, "why": "判定の対象が違う", "gates": []}
+        if v["gate"] in ("G3", "G4"):
+            continue
+        if v["gate"] in recorded:
+            return {"result": "unverifiable", "exit": 2, "why": "自動判定が重複している", "gates": []}
         recorded[v["gate"]] = v
     first = next(iter(recorded.values()), {"stage_id": "none", "maker_family": None})
     ctx = {"run_id": run_id, "stage_id": first["stage_id"], "maker_family": first["maker_family"], "sha256": cand["body"]["content_sha256"]}
+    maker = next(s for s in planned["stages"] if s["role"] in MAKERS)
+    reviewer = next(s for s in planned["stages"] if s["role"] in REVIEWERS)
+    if ctx["maker_family"] != maker["family"]:
+        return {"result": "unverifiable", "exit": 2, "why": "作り手が計画と違う", "gates": []}
     rows, final = [], "pass"
-    for v in evaluate(ctx, task, planned, cand["body"], data, where, where / "verify"):
+    for v in evaluate(ctx, task, planned, cand["body"], data, where, where / "verify" / uuid.uuid4().hex, (*stop.flags(run_id), stop.global_flag())):
         rows.append({"gate": v["gate"], "result": v["result"], "recorded": recorded.get(v["gate"], {}).get("result")})
         if v["result"] != "pass":
             final = v["result"]
@@ -562,11 +624,13 @@ def verify(ledger: Ledger, run_id: str) -> dict:
         old = recorded.get("G2")
         stage = f"20-{next(s['role'] for s in planned['stages'] if s['role'] in REVIEWERS)}-{cand['body']['loop']}"
         reply = where / "stages" / stage / "reply.md"
-        if not old or not reply.is_file():
+        text = reply.read_text(encoding="utf-8") if reply.is_file() else None
+        if (not old or text is None or not ledger.reply_matches(run_id, stage, text)
+                or old["judge"]["name"] != reviewer["seat"] or old["judge"]["family"] != reviewer["family"]):
             rows.append({"gate": "G2", "result": "unverifiable", "recorded": old["result"] if old else None})
             final = "unverifiable"
         else:
-            again = gates.g2_review(ctx, reply.read_text(encoding="utf-8"), subject.decode("utf-8"), old["judge"])
+            again = gates.g2_review(ctx, text, subject.decode("utf-8"), old["judge"])
             rows.append({"gate": "G2", "result": again["result"], "recorded": old["result"]})
             final = again["result"]
     same = all(r["recorded"] == r["result"] for r in rows)
@@ -587,7 +651,12 @@ def commit_for(where: Path, planned: dict, cand: dict) -> tuple[Path, str]:
     shutil.rmtree(copy, ignore_errors=True)
     isolate.copy(Path(planned["repo"]), copy, planned["base"], bool(planned.get("carry_dirty")))
     patch = where / "candidates" / cand["id"] / "patch.diff"
-    isolate.git(copy, "apply", "--index", "--binary", str(patch))
+    data = patch.read_bytes()
+    if gates.digest(data) != cand["body"]["content_sha256"]:
+        raise Conflict("採用後に差分が変わった")
+    fixed = where / "adopt.patch"
+    fixed.write_bytes(data)
+    isolate.git(copy, "apply", "--index", "--binary", str(fixed))
     stamp = "2026-01-01T00:00:00+00:00"
     who = {"GIT_AUTHOR_NAME": "ZEYIN", "GIT_AUTHOR_EMAIL": "zeyin@local", "GIT_COMMITTER_NAME": "ZEYIN", "GIT_COMMITTER_EMAIL": "zeyin@local",
            "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
@@ -605,6 +674,13 @@ def apply_effect(ledger: Ledger, eid: str, *, principal, break_after=False) -> s
         raise Conflict("採用されていない候補は反映できない")
     where = folder(cand["run_id"])
     planned = json.loads((where / "plan.json").read_text(encoding="utf-8"))
+    if effect["state"] not in ("not_requested", "not_applied") or effect["target"] != "git.branch":
+        raise Conflict("反映を開始できない。結果不明なら照合する")
+    if (audit.digest(planned) != cand["body"]["plan_sha256"] or audit.digest(cand["body"]) != cand["sha256"]
+            or cand["body"]["kind"] != "coding"):
+        raise Conflict("採用時の計画か候補と違う")
+    if stop.closed() or any(f.exists() for f in stop.flags(cand["run_id"])):
+        raise Conflict("停止中は反映できない")
     copy, commit = commit_for(where, planned, cand)
     ledger.move_effect(eid, "intent", {"expect": commit}, principal)
     ledger.move_effect(eid, "running", principal=principal)
@@ -638,27 +714,40 @@ def swap(ledger: Ledger, run_id: str, role: str, name: str, *, principal, execut
     """残りの段の席を替える。世代を上げるので、前の席の遅れた返答は採らない。"""
     path = folder(run_id) / "plan.json"
     planned = json.loads(path.read_text(encoding="utf-8"))
+    task = json.loads((path.parent / "task.json").read_text(encoding="utf-8"))
+    ledger.check_plan(run_id, planned, task)
     row = next((s for s in planned["stages"] if s["role"] == role), None)
     if row is None:
         raise Halt("CONTRACT_VIOLATION", f"この run に無い役: {role}", "plan")
     seat = seats.get(name)
     status, held, why = seats.card(seat)
-    new = {**row, "seat": name, "family": seat["pilot"]["family"], "model": seat["pilot"]["model"], "card": status, "why": why,
+    new = {**row, "seat": name, "seat_sha256": audit.digest(seat), "family": seat["pilot"]["family"], "model": seat["pilot"]["model"], "card": status, "why": why,
            "capabilities": _capabilities(seat, held), "level": held["level"] if held else "L0", "external": seat.get("external", True)}
     stages = [new if s["role"] == role else s for s in planned["stages"]]
     maker = next((s["family"] for s in stages if s["role"] in MAKERS), None)
     problems = [f"{s['role']}: 作り手と同じ系統か、系統が分からない" for s in stages if s["role"] in REVIEWERS and not gates.independent(maker, s["family"])]
     if status == "none":
         problems.append(f"{name}: {why}")
+    if ledger.run(run_id)["state"] not in ("planned", "stopped", "failed", "waiting"):
+        problems.append("実行中か完了済み。交代は停止中か待機中に行う")
+    if any(s["state"] == "ok" and s["request"].get("role") == role for s in ledger.stages(run_id)):
+        problems.append("既に返答を採った役は交代できない")
+    if row["write"] and "patch" not in new["capabilities"]:
+        problems.append("編集の搭乗証が無い")
     out = {"role": role, "from": row["seat"], "to": name, "card": status, "problems": problems, "done": False}
     if not execute or problems:
         return out
     if principal != "owner":
         raise PermissionError("席を替えられるのは本人だけ")
+    updated = {**planned, "stages": stages, "swaps": planned.get("swaps", []) + [{"role": role, "from": row["seat"], "to": name}]}
     with ledger.tx():
+        ledger.check_plan(run_id, planned, task)
+        if ledger.run(run_id)["state"] not in ("planned", "stopped", "failed", "waiting"):
+            raise Conflict("交代中に状態が変わった")
         ledger.bump(run_id)
+        ledger.event("run.state", ref=("plan", run_id, audit.digest(updated)), outcome="fixed", run_id=run_id)
         ledger.event("run.state", ref=("swap", f"{role}:{row['seat']}→{name}"), outcome="swap", run_id=run_id, principal=principal)
-    write_json(path, {**planned, "stages": stages, "swaps": planned.get("swaps", []) + [{"role": role, "from": row["seat"], "to": name}]})
+        write_json(path, updated)
     return {**out, "done": True}
 
 

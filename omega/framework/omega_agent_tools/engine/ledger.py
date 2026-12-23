@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS candidates(id TEXT PRIMARY KEY, run_id TEXT NOT NULL 
   parent TEXT, sha256 TEXT NOT NULL, state TEXT NOT NULL, generation INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS verdicts(n INTEGER PRIMARY KEY, candidate TEXT NOT NULL REFERENCES candidates(id), gate TEXT NOT NULL,
   result TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reviews(candidate TEXT PRIMARY KEY REFERENCES candidates(id), body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS candidate_runs ON candidates(run_id);
+CREATE INDEX IF NOT EXISTS verdict_candidates ON verdicts(candidate);
 CREATE TABLE IF NOT EXISTS adoptions(n INTEGER PRIMARY KEY, project TEXT NOT NULL, candidate TEXT NOT NULL UNIQUE,
   parent TEXT, by TEXT NOT NULL, generation INTEGER NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS heads(project TEXT PRIMARY KEY, candidate TEXT NOT NULL);
@@ -36,6 +39,7 @@ CREATE TABLE IF NOT EXISTS effects(id TEXT PRIMARY KEY, run_id TEXT, candidate T
   body TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS locks(project TEXT PRIMARY KEY, run_id TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, run_id TEXT, type TEXT NOT NULL, body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS event_types ON events(type,seq);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT NOT NULL, turn INTEGER NOT NULL, branch TEXT NOT NULL, parent INTEGER, body TEXT NOT NULL,
   dropped INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(id, branch, turn));
 """
@@ -140,7 +144,7 @@ class Ledger:
         return problems + audit.verify(self.events(), point) + notes
 
     # --- run --------------------------------------------------------------
-    def create_run(self, body: dict, project: str) -> None:
+    def create_run(self, body: dict, project: str, plan=None) -> None:
         problems = contracts.check("run", body)
         if problems:
             raise ValueError(f"run が契約に合わない: {problems}")
@@ -149,6 +153,15 @@ class Ledger:
                             (body["run_id"], project, body["domain"], body["template"], "planned", _json(body), now(), now()))
             self.event("run.created", ref=("run", body["run_id"], audit.digest(body)), outcome="planned", run_id=body["run_id"],
                        principal=body["created_by"])
+            if plan is not None:
+                self.event("run.state", ref=("plan", body["run_id"], audit.digest(plan)), outcome="fixed", run_id=body["run_id"])
+
+    def check_plan(self, run_id, plan, task):
+        run = self.run(run_id)
+        event = next((e for e in reversed(self.events(run_id)) if e["object"]["kind"] == "plan"), None)
+        if (not event or event["object"]["sha256"] != audit.digest(plan)
+                or audit.digest(task) != run["body"]["task_sha256"] or plan["task_sha256"] != run["body"]["task_sha256"]):
+            raise Conflict("依頼・計画の固定記録と一致しない。新しく予行する")
 
     def run(self, run_id: str) -> dict:
         row = self.one("SELECT * FROM runs WHERE id=?", (run_id,))
@@ -191,7 +204,7 @@ class Ledger:
             self.event("stage.requested", ref=("stage", f"{stage_id}/{attempt}", audit.digest(request)), outcome="requested",
                        run_id=run_id, stage_id=stage_id, role=request.get("role"))
 
-    def stage_end(self, run_id, stage_id, attempt, generation, result) -> bool:
+    def stage_end(self, run_id, stage_id, attempt, generation, result, reply=None) -> bool:
         """結果は必ず残す。世代が古ければ stale とし、呼んだ側に「採らない」と伝える。"""
         with self.tx():
             fresh = self.run(run_id)["generation"] == generation
@@ -201,7 +214,14 @@ class Ledger:
             fail = result.get("failure")
             self.event("stage.result", ref=("stage", f"{stage_id}/{attempt}", audit.digest(result)), run_id=run_id, stage_id=stage_id,
                        role=result.get("role"), model=result["actor"].get("model"), outcome=fail["class"] if fail and fresh else state)
+            if fresh and state == "ok" and reply is not None:
+                self.event("stage.result", ref=("reply", f"{stage_id}/{attempt}", audit.digest(reply)),
+                           run_id=run_id, stage_id=stage_id, outcome="fixed")
         return fresh
+
+    def reply_matches(self, run_id, stage_id, text):
+        event = next((e for e in reversed(self.events(run_id)) if e["object"]["kind"] == "reply" and e["stage_id"] == stage_id), None)
+        return bool(event and event["object"]["sha256"] == audit.digest(text))
 
     def stages(self, run_id) -> list[dict]:
         return [{**dict(r), "request": json.loads(r["request"]), "result": json.loads(r["result"]) if r["result"] else None}
@@ -222,6 +242,7 @@ class Ledger:
                 raise Conflict("古い世代の候補は受け取らない")
             head = self.one("SELECT candidate FROM heads WHERE project=?", (run["project"],))
             parent = body.get("parent", head["candidate"] if head else None)
+            body = {**body, "parent": parent}
             self.db.execute("INSERT INTO candidates VALUES(?,?,?,?,?,?,?,?,?)",
                             (cid, run_id, run["project"], parent, audit.digest(body), "fixed", generation, _json(body), now()))
             self.event("candidate.state", ref=("candidate", cid, audit.digest(body)), outcome="fixed", run_id=run_id)
@@ -239,17 +260,39 @@ class Ledger:
 
     def move_candidate(self, cid, state, principal="engine", authority=None) -> dict:
         with self.tx():
+            if state == "adopted" or self.candidate(cid)["state"] == "adopted":
+                raise Conflict("採用と採用後の却下は専用の操作で行う")
             return self._move_candidate(cid, state, principal, authority)
 
     def add_verdict(self, cid, verdict) -> None:
+        with self.tx():
+            if verdict["gate"] not in ("G0", "G1", "G2") or self.candidate(cid)["state"] != "fixed":
+                raise Conflict("固定直後の候補にだけ自動判定を書ける")
+            self._verdict(cid, verdict)
+
+    def _verdict(self, cid, verdict, record=None):
         problems = contracts.check("verdict", verdict)
         if problems:
             raise ValueError(f"判定が契約に合わない: {problems}")
-        with self.tx():
-            self.db.execute("INSERT INTO verdicts(candidate,gate,result,body) VALUES(?,?,?,?)",
-                            (cid, verdict["gate"], verdict["result"], _json(verdict)))
-            self.event("gate.verdict", ref=("candidate", cid, verdict["subject_sha256"]), outcome=f"{verdict['gate']}:{verdict['result']}",
-                       run_id=verdict["run_id"], principal=verdict["judge"]["name"])
+        self.db.execute("INSERT INTO verdicts(candidate,gate,result,body) VALUES(?,?,?,?)",
+                        (cid, verdict["gate"], verdict["result"], _json(verdict)))
+        self.event("gate.verdict", ref=("candidate", cid, audit.digest(record or verdict)),
+                   outcome=f"{verdict['gate']}:{verdict['result']}", run_id=verdict["run_id"], principal=verdict["judge"]["name"])
+
+    def save_review(self, cid, record, verdict):
+        self.db.execute("INSERT INTO reviews VALUES(?,?)", (cid, _json(record)))
+        self._verdict(cid, verdict, record)
+
+    def review(self, cid):
+        row = self.one("SELECT body FROM reviews WHERE candidate=?", (cid,))
+        if not row:
+            return None
+        record = json.loads(row[0])
+        events = [e for e in self.events(self.candidate(cid)["run_id"]) if e["type"] == "gate.verdict"
+                  and e["object"]["ref"] == cid and e["outcome"].startswith("G3:")]
+        if len(events) != 1 or events[0]["object"]["sha256"] != audit.digest(record):
+            raise Conflict("G3 と監査記録が一致しない")
+        return record
 
     def verdicts(self, cid) -> list[dict]:
         return [json.loads(r["body"]) for r in self.all("SELECT body FROM verdicts WHERE candidate=? ORDER BY n", (cid,))]
@@ -265,6 +308,11 @@ class Ledger:
             head = self.one("SELECT candidate FROM heads WHERE project=?", (cand["project"],))
             if (head["candidate"] if head else None) != cand["parent"]:
                 raise Conflict(f"先に別の候補が採用されている: {head['candidate'] if head else 'なし'}")
+            from . import decisions
+            if principal != "owner":
+                raise PermissionError("採用は本人だけ")
+            decisions.require_review(self, cand)
+            self._verdict(cid, decisions.owner_verdict(cand, "G4"))
             if approval:
                 self._consume(approval, cand["run_id"])
             self._move_candidate(cid, "adopted", principal, authority)
@@ -277,10 +325,24 @@ class Ledger:
     def reject(self, cid, principal="owner", reason="") -> None:
         """全ゲート合格の物でも、採用したあとでも却下できる。採用版は1つ前へ戻る。"""
         with self.tx():
+            from . import decisions
+            if principal != "owner":
+                raise PermissionError("却下は本人だけ")
             cand = self._move_candidate(cid, "rejected", principal)
+            self._verdict(cid, decisions.owner_verdict(cand, "G4", ["owner"]))
             head = self.one("SELECT candidate FROM heads WHERE project=?", (cand["project"],))
             if head and head["candidate"] == cid:
-                parent = cand["parent"]
+                parent, seen = cand["parent"], {cid}
+                while parent:
+                    if parent in seen:
+                        raise Conflict("採用履歴が循環している")
+                    seen.add(parent)
+                    prev = self.candidate(parent)
+                    if prev["project"] != cand["project"]:
+                        raise Conflict("別の案件の親")
+                    if prev["state"] == "adopted":
+                        break
+                    parent = prev["parent"]
                 if parent:
                     self.db.execute("UPDATE heads SET candidate=? WHERE project=?", (parent, cand["project"]))
                 else:

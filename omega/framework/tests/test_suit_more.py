@@ -463,6 +463,10 @@ class 画面(SuitCase):
         rid = done["run_id"]
         self.assertEqual(self.json("verify", rid)["exit_code"], 0)
         self.assertEqual(self.json("accept", rid, principal="pilot")["exit_code"], 10)
+        self.assertEqual(self.json("accept", rid)["exit_code"], 10)
+        view = self.json("review", rid)["result"]
+        self.assertEqual(self.json("review", rid, "--candidate", view["candidate"], "--pass",
+                                   *(r["id"] for r in view["standards"]))["exit_code"], 0)
         got = self.json("accept", rid, "--branch")
         self.assertEqual(got["result"]["effects"][0]["state"], "applied")
         self.assertIn("a + b", git(self.repo, "show", f"zeyin/{got['result']['candidates'][0]['id']}:app.py"))

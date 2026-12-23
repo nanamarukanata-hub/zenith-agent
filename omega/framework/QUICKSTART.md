@@ -1,12 +1,21 @@
-# ZEYIN Agent
+# ZEYIN Agent 0.29.0 · Linux preview
 
-ZEYIN Agent 0.25.0 (preview)
+Use a dedicated virtual environment. On upgrade, save the old wheel and a consistent backup of `ZEYIN_HOME` first. Start fresh previews for outstanding work. Earlier runs lack sealed plans and reply evidence. Existing adoptions remain in the ledger. Rolling back requires the matching pre-upgrade data and wheel.
 
-- Use `/seats` to list available pilots and `/use writer=NAME` to assign a seat for interactive shortcuts. Changes discard pending previews. `/use reset` restores defaults.
-- On Linux without PSI, light jobs check memory with an extra reserve and check load average. Missing pressure measurements are reported on stderr.
-- Start `zeyin` in a terminal. Use `/code`, `/write`, `/research` or `/play` followed by a request. Review the plan with `/plan`. Use `/edit` for editing jobs or `/do` for read-only jobs. Each preview can be used once. `/cancel` drops it.
-- Use `/last`, `/history`, `/gates` and `/check` to follow a job. `zeyin history RUN` and MCP tool `zeyin_history` show candidate ancestry, generation, recorded verdicts and the current project head.
-- Verification now checks the saved plan against its digest in the candidate and matches verdicts to the run and content. Candidates created before 0.25 lack this digest. Rerun outstanding jobs before adoption. Existing adoptions are unchanged.
-- Includes the 0.24 MCP bridge and offline watch command. Linux execution requires configured seats. This preview does not certify live providers or disaster recovery.
+## First session
 
-To roll back, reinstall the previous wheel from release zeyin-agent-v0.23.0. Keep a separate backup of ZEYIN_HOME before upgrading.
+Run `zeyin selfcheck`, then `zeyin status`. No model is called. In a terminal, run `zeyin` and enter `/menu`. Use `/seats` to see availability, `/use writer=NAME` to change a role, or `/use reset` to clear assignments. Configure three roles for a coding job in `~/.zeyin-agent/config.yaml` under `seats` (planner, implementer, reviewer). The reviewer must belong to a different family from the implementer.
+
+- Check the local seat definition with `zeyin seat probe NAME`. Adding `--execute` invokes the provider several times with synthetic tasks and may consume quota. Add `--write` for an implementer. Provisional cards only work on disposable jobs.
+- Use `/code`, `/write`, `/research` or `/play` followed by a request. Inspect with `/plan`. Use `/edit` for editing or `/do` for reading. Each preview can be used once. `/cancel` drops it.
+- `/board` shows pending approvals, pending decisions, unresolved effects, distribution and seat expiry. `zeyin --tui` opens the same data in two views. Press 1 for runs, 2 for status, Enter for details on narrow screens, PgUp/PgDn to scroll and q to exit.
+- `zeyin stop --now RUN` is independent of the screen. Check for a confirmed stop. When cgroup v2 cannot be used, stop verification may be unavailable.
+
+## Decide on a candidate
+
+1. Use `run show RUN` in the session, then `/history`, `/gates` and `/check`. Verification replays automated gates G0–G2. It can run the job's tests, without calling a model. Only run trusted tests. Git clones separate changes but do not sandbox arbitrary code.
+2. The owner inspects the saved artifact and uses `/review` to mark each active standard. To do this in the CLI, run `zeyin review RUN`, then `zeyin review RUN --candidate CID --pass ID ... --fail ID ...`. List every displayed ID exactly once. Omit an empty group. A failed item rejects this candidate. G3 is final for this candidate.
+3. After G3 passes, use `zeyin accept RUN` for G4 or `zeyin reject RUN --why "reason"` to veto. For coding, `accept RUN --branch` also requests a new local branch. It does not merge it. A later veto changes the ledger head and leaves previously created Git branches intact.
+4. `zeyin audit verify` checks the ledger. `zeyin acceptance history` reports recorded acceptance runs. Live, manual and missing checks remain distinct from passes.
+
+Use `zeyin --json` for a status snapshot. `zeyin help all` lists all commands. See [installation and operations](docs/INSTALL.md) for setup, the MCP bridge and recovery.

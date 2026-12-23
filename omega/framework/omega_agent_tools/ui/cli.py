@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..engine import run as engine_run
-from ..engine import gates, stop
+from ..engine import decisions, gates, stop
 from ..engine.ledger import Conflict, Ledger
 from ..engine.paths import codes, home, limits
 from ..govern import approval, audit, policy, protected
@@ -136,7 +136,7 @@ def cmd_job(a) -> Out:
 
 def finished(ledger, run_id, code) -> Out:
     s = ledger.status(run_id)
-    nxt = [{"command": "run show", "args": [run_id]}] + ([{"command": "accept", "args": [run_id]}, {"command": "reject", "args": [run_id]}] if code == 0 else [])
+    nxt = [{"command": "run show", "args": [run_id]}] + ([{"command": "review", "args": [run_id]}, {"command": "reject", "args": [run_id]}] if code == 0 else [])
     return Out(s, exit=code, outcome=s["phase"], run_id=run_id, text=show_run(s), next=nxt, diagnostics=[s["failure"]] if s["failure"] else [])
 
 
@@ -236,20 +236,36 @@ def cmd_rp_turn(a) -> Out:
 def cmd_status(a) -> Out:
     from ..cockpit import seats
     ledger = Ledger()
-    rows = runs(ledger, 200)
+    from ..supply import dist, release
+    # 古い run に残った未決の案件を表示件数で落とさない。
+    rows = [dict(r) for r in ledger.all("SELECT id,state AS phase,exit_code FROM runs WHERE state IN ('planned','waiting','running','judging') ORDER BY rowid DESC")]
     active = [r for r in rows if r["phase"] in ("planned", "waiting", "running", "judging")]
-    unknown = [r["id"] for r in rows if any(e["state"] in ("intent", "running", "unknown") for e in r["effects"])]
-    ready = [r["id"] for r in rows if r["phase"] == "passed" and r["candidates"] and r["candidates"][-1]["state"] == "passed"]
+    pending = [dict(e) for e in ledger.all("SELECT id,run_id,state FROM effects WHERE state IN ('intent','running','unknown') ORDER BY rowid")]
+    unknown = list(dict.fromkeys(e["run_id"] or e["id"] for e in pending))
+    ready = [dict(r) for r in ledger.all("""
+        SELECT r.id,c.id AS candidate,CASE WHEN v.candidate IS NULL THEN 'G3' ELSE 'G4' END AS gate
+        FROM runs r JOIN candidates c ON c.rowid=(SELECT MAX(rowid) FROM candidates WHERE run_id=r.id)
+        LEFT JOIN reviews v ON v.candidate=c.id
+        WHERE r.state='passed' AND c.state='passed' AND c.generation=r.generation ORDER BY r.rowid DESC""")]
+    approvals = [r["id"] for r in rows if r["phase"] == "waiting" and r["exit_code"] == 11]
+    try:
+        distribution = [{"id": r["id"], "state": r["state"]} for r in dist.status()["rows"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        distribution = None
     held = [(n, seats.card(s), seats.expiring(s)) for n, s in seats.all_seats().items()]
     left = stop.groups()
-    data = {"closed": stop.closed(), "active": [{"id": r["id"], "phase": r["phase"]} for r in active], "awaiting_owner": ready, "effect_unknown": unknown, "children": len(left),
-            "seats": [{"seat": n, "card": c[0], "why": c[2], "expires": e} for n, c, e in held], "protected_ready": protected.ready(), "audit": ledger.verify(audit.Checkpoints())}
+    data = {"closed": stop.closed(), "active": [{"id": r["id"], "phase": r["phase"]} for r in active], "awaiting_owner": [r["id"] for r in ready],
+            "decisions": ready, "approval_waiting": approvals, "unresolved_effects": pending,
+            "distribution": distribution, "version": release.current(), "effect_unknown": unknown, "children": len(left),
+            "seats": [{"seat": n, "card": c[0], "why": c[2], "expires": e, "card_expires": (c[1] or {}).get("expires_at")} for n, c, e in held], "protected_ready": protected.ready(), "audit": ledger.verify(audit.Checkpoints())}
     from ..supply import watch
     data["watch"] = seen = watch.last()
-    lines = [f"受付      {'[全体停止中]' if data['closed'] else '開いている'}", f"動作中    {len(active)} 件" + "".join(f"\n  {r['id']}  {P.state(r['phase'])}" for r in active),
-             f"採否待ち  {', '.join(ready) or 'なし'}", f"結果不明  {P('bad', ', '.join(unknown)) if unknown else 'なし'}", f"監査      {'問題なし' if not data['audit'] else '; '.join(data['audit'])}",
+    waiting = ", ".join(f"{r['gate']} {r['id']}" for r in ready)
+    drift = "未確認" if distribution is None else "、".join(f"{r['id']} {r['state']}" for r in distribution if r["state"] != "一致") or "全件一致"
+    lines = [f"ZEYIN Agent {data['version']}", f"受付      {'[全体停止中]' if data['closed'] else '開いている'}", f"動作中    {len(active)} 件" + "".join(f"\n  {r['id']}  {P.state(r['phase'])}" for r in active),
+             f"承認待ち  {', '.join(approvals) or 'なし'}", f"採否待ち  {waiting or 'なし'}", f"配布      {drift}", f"結果不明  {P('bad', ', '.join(e['id'] for e in pending)) if unknown else 'なし'}", f"監査      {'問題なし' if not data['audit'] else '; '.join(data['audit'])}",
              "見張り    " + ("まだ動いていない" if seen is None else f"{seen['age_min']} 分前" + (P("bad", "（古い。時計が止まっている）") if seen["stale"] else "") + "・" + (P("bad", "失敗 " + ", ".join(seen["bad"])) if seen["bad"] else "失敗なし") + f"・注意 {seen['warns']}"), "",
-             table([[n, P.state(c[0]), c[2], e or "—"] for n, c, e in held], ["席", "搭乗証", "理由", "期限が近い"])]
+             table([[n, P.state(c[0]), c[2], ((c[1] or {}).get("expires_at") or "—")[:10], e or "—"] for n, c, e in held], ["席", "搭乗証", "理由", "搭乗期限", "認証期限間近"])]
     return Out(data, text="\n".join(lines))
 
 
@@ -328,7 +344,7 @@ def cmd_history(a) -> Out:
                          "current": c["id"] == current, "gates": checks})
     lines = [[str(c["generation"]), c["id"], c["parent"] or "—", P.state(c["state"]),
               " ".join(f"{g['gate']}={g['result']}({g['findings']})" for g in c["gates"]) or "—"] for c in rows]
-    text = f"{project}  現在の採用版  {current or 'なし'}\\n"
+    text = f"{project}  現在の採用版  {current or 'なし'}\n"
     text += table(lines, ["世代", "候補", "親", "状態", "判定（指摘数）"]) if rows else "候補なし"
     return Out({"project": project, "head": current, "candidates": rows}, run_id=a.run, text=text)
 
@@ -349,10 +365,63 @@ def cmd_verify(a) -> Out:
     return Out(got, exit=got["exit"], outcome=got["result"], run_id=a.run, text=f"{P.state(got['result'])}  {got['why']}\n" + table([[g["gate"], P.state(g["result"]), P.state(g["recorded"])] for g in got["gates"]], ["ゲート", "いま", "記録"]))
 
 
+def cmd_standards(a) -> Out:
+    from ..govern import standards
+    if a.what == "calibrate":
+        if not a.file or not a.rounds:
+            raise Usage("--file 本人の判定 --rounds 1回目 2回目 が要る")
+        result = standards.calibrate(*(standards.read(Path(p)) for p in (a.file, *a.rounds)))
+        rows = [[i, r["errors"], r["fatal_misses"]] for i, r in enumerate(result["rounds"], 1)]
+        return Out(result, exit=0 if result["ok"] else 1, outcome="pass" if result["ok"] else "fail",
+                   text=table(rows, ["回", "誤り", "致命的見逃し"]) + f"\n判定のぶれ {result['disagreements']} 件。審査権限は本人のまま")
+    ledger = Ledger()
+    if a.what == "confirm":
+        owner_only()
+        if not a.file or not a.execute:
+            raise Usage("確定は --file 判定表 --execute を指定する")
+        got = standards.confirm(ledger, standards.read(Path(a.file)), policy.principal())
+    else:
+        got = standards.catalogue(ledger)
+    lines = [[r["id"], r["severity"], r["status"], r["text"]] for r in got["rules"]]
+    return Out(got, text=("本人の確定済み" if got["confirmed"] else "提案・未確定") + "  " + got["version"]
+               + "\n" + table(lines, ["基準", "重大度", "状態", "本文"]))
+
+
+def cmd_review(a) -> Out:
+    ledger = Ledger()
+    c = last_candidate(ledger, a.run)
+    rules = decisions.checklist(c, ledger)
+    if a.passing or a.fail or a.candidate:
+        owner_only()
+        if a.candidate != c["id"]:
+            raise Usage("表示した候補の番号を --candidate に付ける")
+        record = decisions.review(ledger, a.run, a.candidate, a.passing, a.fail, principal=policy.principal())
+        ledger.export(a.run, engine_run.folder(a.run))
+        ok = record["result"] == "pass"
+        return Out(record, exit=0 if ok else 1, outcome=record["result"], run_id=a.run,
+                   text=f"G3  {a.candidate}  {P.state(record['result'])}",
+                   next=[{"command": name, "args": [a.run]} for name in ("accept", "reject")] if ok else [])
+    record = ledger.review(c["id"])
+    marks = record["marks"] if record else {}
+    rows = [[r["id"], r["severity"] + ("" if r["severity_confirmed"] else " (案)"), P.state(marks[r["id"]]) if r["id"] in marks else "未審査", r["text"]] for r in rules]
+    artifact = engine_run.folder(a.run) / "candidates" / c["id"] / c["body"]["file"]
+    lines = [f"G3  {c['id']}  {P.state(c['state'])}", f"成果物  {artifact}", f"SHA-256  {c['body']['content_sha256']}",
+             table(rows, ["条文", "重大度", "本人判定", "基準"])]
+    if record and record["rules"] != audit.digest(rules):
+        lines.append("審査時と基準が違う。再提出が必要")
+    if not record and c["state"] == "passed":
+        lines.append(f"各条文を一度ずつ指定  zeyin review {a.run} --candidate {c['id']} --pass ID ... [--fail ID ...]")
+    return Out({"candidate": c["id"], "state": c["state"], "artifact": str(artifact), "sha256": c["body"]["content_sha256"],
+                "standards": rules, "review": record}, run_id=a.run, text="\n".join(lines))
+
+
 def cmd_accept(a) -> Out:
     owner_only()
     ledger = Ledger()
     c = last_candidate(ledger, a.run)
+    if a.branch and c["body"]["kind"] != "coding":
+        raise Usage("--branch はコードの候補だけに使える")
+    decisions.require_review(ledger, c)
     again = engine_run.verify(ledger, a.run)
     if again["result"] != "pass":
         return Out(again, exit=again["exit"], outcome="refused", run_id=a.run, text=f"採用しない。証拠から計算し直すと {P.state(again['result'])}: {again['why']}")
@@ -1027,6 +1096,13 @@ COMMANDS = {
     "gate": ("確かめる", "ゲートごとの判定と、指摘の原文を見る", "RUN", _args(arg("run")), cmd_gate, "0", "zeyin gate R-code", "verify"),
     "audit": ("確かめる", "監査の記録を見る・鎖と控えを照合する", "show | verify | checkpoint", _args(arg("what", choices=["show", "verify", "checkpoint"]), arg("--run"), arg("--limit", type=int, default=40)), cmd_audit, "0  70 改竄か欠け", "zeyin audit verify", "status"),
     "selfcheck": ("確かめる", "スーツ自身を点検する（通信なし）", "[--tests]", _args(F("--tests")), cmd_selfcheck, "0 合格  1 不合格", "zeyin selfcheck", "version"),
+    "standards": ("確かめる", "基準の確認・重大度の確定・盲検の2回の結果を照合する",
+                  "list | confirm --file JSON --execute | calibrate --file JSON --rounds JSON JSON",
+                  _args(arg("what", choices=["list", "confirm", "calibrate"]), arg("--file"), arg("--rounds", nargs=2), F("--execute")),
+                  cmd_standards, "0 成功  1 校正不合格  10 拒否", "zeyin standards list", "review, gate"),
+    "review": ("決める", "G3 の基準と成果物を表示し、本人が条文ごとに審査する", "RUN [--candidate ID --pass ID ... --fail ID ...]",
+               _args(arg("run"), arg("--candidate"), arg("--pass", dest="passing", nargs="+", default=[]), arg("--fail", nargs="+", default=[])),
+               cmd_review, "0 表示・合格  1 却下  10 拒否", "zeyin review R-code", "gate, verify, accept, reject"),
     "accept": ("決める", "合格した候補を採用する（本人だけ）。採用の前に、証拠から計算し直す", "RUN [--branch]", _args(arg("run"), F("--branch")), cmd_accept, "0 採用  1・2 計算し直して不合格・検証不能", "zeyin accept R-code --branch", "verify, reject"),
     "reject": ("決める", "全ゲート合格の物でも却下する（本人だけ）", "RUN [--why 理由]", _args(arg("run"), arg("--why")), cmd_reject, "0", 'zeyin reject R-code --why "名前が長い"', "rule"),
     "rule": ("決める", "却下を、次から自動で落とす規則に変える", "list | propose --id ID --pattern 式 --fail 例 --pass 例 | confirm ID | off ID",
@@ -1074,8 +1150,8 @@ TOP = """ZEYIN Agent    依頼を予行し、根拠を確認して採用する
 始める    team  studio  rp  team-research  novel
 追う      status  run show  run resume  run swap
 止める    stop RUN  stop --now RUN  stop --all
-確かめる  verify  gate  history  audit  selfcheck
-決める    accept  reject  approval  approve  effect
+確かめる  verify  gate  standards  history  audit  selfcheck
+決める    review  accept  reject  approval  approve  effect
 構築      env plan  env apply  env verify  launchers  backup
 調べる    doctor  version  help  completion
 
@@ -1214,13 +1290,17 @@ def main(argv=None) -> int:
     P = Paint.of(sys.stdout, plain or as_json)
     if argv and argv[0] in ("--version", "-V"):
         argv[0] = "version"
-    if not argv and not wants_help:
+    if as_json and tui:
+        return emit("status", bad("CONTRACT_VIOLATION", "--json と --tui は併用できない", exit=64), True)
+    if as_json and not argv and not wants_help:
+        argv = ["status"]
+    if not wants_help and (not argv or (tui and argv == ["status"])):
         if tui:
             from .tui import run as screen
             return screen()
         if sys.stdin.isatty() and sys.stdout.isatty():
             from .repl import run as talk
-            return talk()
+            return talk(plain=plain)
         print(TOP)
         return 0
     if wants_help or argv[0] == "help":

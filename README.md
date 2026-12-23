@@ -6,7 +6,7 @@ holds the standards, the memory, the tools and the checks.
 A seat is an AI command-line tool such as Claude Code, Codex or opencode. ZEYIN
 previews every job before it runs, gives each seat an independent clone to work
 in, has a reviewer from a different model family check the result, and lets you
-reject anything by your own standard. Stopping is verified, every step goes into
+reject anything by your own standard. ZEYIN reports whether a stop could be verified. Each stage goes into
 one audit ledger, and accepting a result recomputes the verdict from the saved
 evidence.
 
@@ -17,7 +17,7 @@ write access to cgroup v2; without it ZEYIN still runs and reports a stop as
 unconfirmed.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/nanamarukanata-hub/zeyin-agent/zeyin-agent-v0.25.0/omega/framework/install.sh
+curl -fsSLO https://raw.githubusercontent.com/nanamarukanata-hub/zeyin-agent/zeyin-agent-v0.29.0/omega/framework/install.sh
 less install.sh   # read it first: it downloads one pinned release and checks it against SHA256SUMS
 sh install.sh     # installs into ~/.local/share/zeyin/venv; no sudo, no PATH or shell-file changes
 ```
@@ -36,13 +36,19 @@ From a checkout of this repository: `python -m pip install ./omega/framework`.
 Start `zeyin` in a terminal. Type `/menu` for shortcuts. Try `/write Draft a short opening scene` and inspect the preview before execution. See [interactive commands](omega/framework/QUICKSTART.md).
 
 ```sh
-zeyin seat probe claude --execute --write   # try a seat once in a throwaway folder; issues a card
+zeyin status --json                       # offline overview
+zeyin seat probe claude                   # inspect a configured CLI
+# Probe each assigned seat with --execute before use. This calls the provider
+# several times. Add --write for the implementer. Use disposable projects.
 zeyin team "Fix the sign in add()" --repo ./calc --test "python -m unittest" --disposable
                                             # prints the plan and a digest; nothing runs yet
 zeyin team "Fix the sign in add()" --repo ./calc --test "python -m unittest" --disposable \
   --execute --expect-plan <digest> --allow-edits
 zeyin run show <run>
-zeyin accept <run>                          # owner only
+zeyin verify <run>                      # replay G0–G2
+zeyin review <run>                      # inspect artifact and standards
+# In the interactive CLI, select the run with “run show RUN” and use /review.
+zeyin accept <run>                      # G4, owner only, after G3
 zeyin stop --now <run>                      # works even when the ledger or the screen is broken
 ```
 
@@ -72,8 +78,9 @@ kept under `zeyin legacy`. ZEYIN Novel is under `zeyin novel`
 
 ## Status
 
-0.25 is a preview. The second-day acceptance run and a third model family are
-still open. The new engine and its tests run on Linux only.
+0.29 is a Linux preview. Production acceptance requires independent live model
+families, owner-rated samples, recovery drills and repeatable runs across days.
+[Upgrade notes and owner review](omega/framework/QUICKSTART.md) · [Package map](CATALOG.md)
 
 ## Documentation
 

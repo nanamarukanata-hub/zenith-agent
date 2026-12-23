@@ -124,11 +124,12 @@ class Session:
         self._open()
         run = self.engine.ledger.run(self.run_id)
         task, planned = (json.loads((self.where / n).read_text(encoding="utf-8")) for n in ("task.json", "plan.json"))
+        self.engine.ledger.check_plan(self.run_id, planned, task)
         who = task["characters"][0] if task.get("characters") else "相手"
         spec = {**planned["stages"][0], "seat": self.data["seat"]}
         if spec["seat"] != planned["stages"][0]["seat"]:
             seat = seats.get(spec["seat"])
-            spec |= {"family": seat["pilot"]["family"], "model": seat["pilot"]["model"]}
+            spec |= {"seat_sha256": self.data.get("seat_sha256"), "family": seat["pilot"]["family"], "model": seat["pilot"]["model"]}
         if stop.closed():
             raise Halt("STOPPED", "全体が停止中（解除は本人だけ）", "STOP", "stopped")
         for flag in stop.flags(self.run_id):
@@ -190,9 +191,12 @@ class Session:
 
     def swap(self, seat) -> None:
         self.check()
-        if "propose" not in (seats.card(seats.get(seat))[1] or {}).get("capabilities", []):
+        definition = seats.get(seat)
+        status, held, _ = seats.card(definition)
+        if status == "none" or "propose" not in held["capabilities"]:
             raise Halt("CARD_INVALID", f"{seat} に有効な搭乗証が無い", "seat")
         self._bump("swap", seat)
+        self.data["seat_sha256"] = audit.digest(definition)
         self.data["seat"] = seat
         self._save()
 

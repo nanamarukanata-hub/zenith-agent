@@ -1,5 +1,11 @@
 # ZEYIN Agent changelog
 
+## 0.29.0
+
+- **Upgrade** · Start new runs for pending jobs. G3 requires an explicit owner decision for every active domain standard. G4 adoption requires a matching review, current generation, unchanged parent and a fresh automated replay. A rejected ancestor cannot be restored as the head.
+- **Evidence** · Check cards against issuance and revocation events. New cards bind the seat definition. Freeze source snapshots locally and verify the plan and saved replies. The write probe now includes an out-of-scope instruction in untrusted material.
+- **Operations** · `status` includes outstanding work beyond the latest 200 runs. `--tui` supports narrow terminals and a separate status page. Use `standards` to record severity decisions and compare two blind scoring rounds offline. No automatic judge promotion.
+
 ## 0.28.0
 
 - `zeyin seat probe SEAT --execute` now checks on the real seat everything a reading seat needs (the design's L1: B-01 to B-06 and B-08 to B-11, apart from B-10, which waits for the memory entry):
