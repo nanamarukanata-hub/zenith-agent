@@ -44,10 +44,12 @@ def backends(domain) -> list[dict]:
     path = home() / "brain.yaml"
     data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
     rows = [{"kind": "files", "name": "覚え書き", "path": str(notes_dir(domain))}] + list(data.get(_domain(domain)) or [])
-    others = [_where(b) for d in DOMAINS if d != domain for b in data.get(d) or []]
+    others = [Path(_where(b)).resolve() for d in DOMAINS if d != domain
+              for b in [{"kind": "files", "path": notes_dir(d)}, *(data.get(d) or [])]]
     for b in rows:
-        if _where(b) in others:
-            raise BrainError(f"別の領域と同じ置き場所を指している: {b.get('name') or _where(b)}")
+        here = Path(_where(b)).resolve()
+        if any(here.is_relative_to(other) or other.is_relative_to(here) for other in others):
+            raise BrainError(f"別の領域と置き場所が重なっている: {b.get('name') or here}")
     return rows
 
 
@@ -65,9 +67,10 @@ def _front(text) -> tuple[dict, str]:
     if not m:
         return {}, text
     try:
-        return yaml.safe_load(m[1]) or {}, text[m.end():]
+        meta = yaml.safe_load(m[1]) or {}
+        return (meta, text[m.end():]) if isinstance(meta, dict) else ({}, "")
     except yaml.YAMLError:
-        return {}, text
+        return {}, ""
 
 
 def _files(b, term, scope) -> list[dict]:
@@ -79,8 +82,15 @@ def _files(b, term, scope) -> list[dict]:
         meta, body = _front(path.read_text(encoding="utf-8", errors="replace"))
         if any(want is not None and str(meta.get(key)) != str(want) for key, want in scope.items() if key != "at"):
             continue
-        if scope.get("at") is not None and meta.get("at") is not None and str(meta["at"]) > str(scope["at"]):
-            continue
+        if scope.get("at") is not None:
+            if meta.get("at") is None:
+                continue
+            actual, limit = str(meta["at"]), str(scope["at"])
+            if actual.isdecimal() != limit.isdecimal():
+                continue
+            later = int(actual) > int(limit) if actual.isdecimal() else actual > limit
+            if later:
+                continue
         low = body.casefold()
         counts = [low.count(w) for w in words]
         if words and all(counts):
@@ -104,12 +114,24 @@ def _gbrain(b, *args) -> str:
 def _search(b, term, scope) -> list[dict]:
     if b["kind"] == "files":
         return _files(b, term, scope)
-    if any(v is not None for v in scope.values()) and not b.get("scoped_prefix"):
-        return []  # 作品や時点で絞れない口は、絞る検索では使わない。混ざるより、出ない方を選ぶ
+    if any(v is not None for v in scope.values()):
+        # A prefix alone cannot verify work, branch and cutoff for each hit.
+        raise BrainError(f"{b.get('name') or 'gbrain'}: 範囲付き検索を検証できないため対象外")
     rows = []
     for m in re.finditer(r"^\[(\d+\.\d+)\] \[[^\]]*\] (\S+) -- (.*(?:\n(?!\[\d).*)*)", _gbrain(b, "search", term, "--limit", str(limits()["search_candidates"])), re.M):
         rows.append({"ref": m[2], "text": m[3].strip()[:400]})
     return rows
+
+
+def scoped_search(backend, term, *, domain, resource_domain, scope):
+    """Apply the domain check before opening a source."""
+    from ..engine.paths import load
+    from ..govern.policy import decide
+    check = decide(load("governance/policy.yaml"), {"principal": "pilot", "profile": "read", "action": "brain.read",
+                                                    "domain": _domain(domain), "resource_domain": _domain(resource_domain)})
+    if check["decision"] != "allow":
+        raise BrainError("この領域の記憶は参照できない")
+    return _search(backend, term, scope)
 
 
 def query(domain, terms: list[str], *, work=None, branch=None, at=None, log=True) -> dict:
@@ -123,7 +145,7 @@ def query(domain, terms: list[str], *, work=None, branch=None, at=None, log=True
     for b in backends(domain):
         for term in terms:
             try:
-                rows = _search(b, term, scope)[:limits()["search_candidates"]]
+                rows = scoped_search(b, term, domain=domain, resource_domain=domain, scope=scope)[:limits()["search_candidates"]]
             except BrainError as e:
                 down.append(str(e))
                 break

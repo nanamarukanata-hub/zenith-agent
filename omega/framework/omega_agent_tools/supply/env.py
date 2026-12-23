@@ -466,7 +466,7 @@ def apply(expect: str, only=None, say=lambda s: None) -> dict:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     where = journal(stamp)
     where.mkdir(parents=True, mode=0o700)
-    log = {"id": stamp, "plan_digest": expect, "swaps": [], "done": [], "failed": None}
+    log = {"kind": "environment", "id": stamp, "plan_digest": expect, "swaps": [], "done": [], "failed": None}
     path = where / "journal.json"
     save = lambda: path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
     save()
@@ -490,12 +490,27 @@ def apply(expect: str, only=None, say=lambda s: None) -> dict:
     return {**log, "left": [a["id"] for a in planned["actions"] if a["id"] not in log["done"]], "blocked": planned["blocked"]}
 
 
-def rollback(stamp) -> dict:
-    """逆の順に戻す。替えたあとで誰かが変えた起動子には触らず、そう報告する。"""
+def read_journal(stamp) -> dict:
     path = journal(stamp) / "journal.json"
     if not re.fullmatch(r"\d{8}-\d{6}-[0-9a-f]{4}", stamp) or not path.is_file():
         raise EnvError(f"記録が無い: {stamp}")
-    log, back, left = json.loads(path.read_text(encoding="utf-8")), [], []
+    log = json.loads(path.read_text(encoding="utf-8"))
+    if log.get("id") != stamp or not isinstance(log.get("swaps"), list):
+        raise EnvError("復元記録の番号か内容が正しくない")
+    return log
+
+
+def rollback(stamp, *, environment_only=False, expected=None) -> dict:
+    """逆の順に戻す。替えたあとで誰かが変えた起動子には触らず、そう報告する。"""
+    from ..govern import audit
+    log, back, left = read_journal(stamp), [], []
+    if expected is not None and audit.digest(log) != expected:
+        raise EnvError("承認後に復元記録が変わった")
+    if environment_only:
+        launchers = _launcher_names()
+        if (log.get("kind") == "launchers" or any(Path(s["link"]).name in launchers for s in log["swaps"])
+                or ("kind" not in log and log["swaps"] and not log.get("done"))):
+            raise EnvError("起動子を戻すには launchers restore を使う")
     for s in reversed(log["swaps"]):
         link = Path(s["link"])
         if not link.is_symlink() or os.readlink(link) != s["after"]:

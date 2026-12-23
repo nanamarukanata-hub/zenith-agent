@@ -41,6 +41,14 @@ def _usable(approval, request, never_standing, now) -> bool:
     return approval["request_sha256"] == request.get("request_sha256")
 
 
+def advisory_plan(value: dict | None) -> bool:
+    """A plan is descriptive. It cannot carry authority, dispatch fields or nested operations."""
+    lists = ("steps", "files", "tests", "unknowns")
+    return (isinstance(value, dict) and set(value) == {"summary", *lists}
+            and isinstance(value["summary"], str) and bool(value["summary"].strip())
+            and all(isinstance(value[k], list) and all(isinstance(v, str) for v in value[k]) for k in lists))
+
+
 def decide(policy: dict, request: dict, approvals=(), now: datetime | None = None) -> dict:
     action = request["action"]
     hits = [r for r in policy["rules"] if action in r["action"] and all(_match(k, request, v) for k, v in r["when"].items())]
