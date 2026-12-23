@@ -11,6 +11,7 @@
 
   A seat that fails any of these gets no card, and a probe that fails on the real seat withdraws the card the seat already held: the file is renamed, not deleted, and `card.revoked` goes into the ledger. An older card no longer lets a seat that has just failed keep working. On a machine where the engine cannot create a cgroup, B-06 and B-09 are recorded as not applicable with the reason, because the engine there reports stops as STOP_UNCONFIRMED. The stop and timeout checks end the seat after a few seconds.
 - `zeyin acceptance` reads the cards: a catalogue item with `"probe": "B-05"` passes only when every seat assigned in `config.yaml` holds a current card in which that check passed. It names each seat that has no card, whose card predates the check, or that failed. A card stops counting when the seat's version, binary, model or persona changes. The record keeps, per item, each seat's card state and result.
+- `across_days` (A-13) compares items that read cards by their test results only. A card is the seat's state on that day (cards are renewed and withdrawn), not the reproducibility of the tests. States that moved because of cards are listed in the reason and in `moved_by_cards`. Before this, the first run after adding `probe` items reported A-13 as failed because B-01 had moved from partial to pass.
 
 ## 0.27.0
 

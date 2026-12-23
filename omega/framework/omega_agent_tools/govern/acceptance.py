@@ -267,25 +267,35 @@ def records() -> list[dict]:
 
 
 def across_days(row: dict, items: list[dict], now: dict[str, dict], today: str) -> dict:
-    """前の日の最後の回と、番号ごとの状態と試験の組を比べる。"""
+    """前の日の最後の回と、番号ごとの状態と試験の組を比べる。
+    搭乗証を見る番号（seats のある行）は、日によって変わる実席の状態（出し直し・取り下げ）を含むので、試験の結果だけを比べ、
+    搭乗証で動いた状態は理由に別に出す。"""
     earlier = [r for r in records() if r.get("day") and r["day"] != today and not r.get("broken")]
     if not earlier:
         return {**row, "state": "missing", "reason": "別の日の回がまだ無い（今日の回は残した）"}
     last = earlier[-1]
     before = {r["id"]: r for r in last.get("items", [])}
     skip = {i["id"] for i in items if i.get("across_days")}
-    differ, apart, failed = [], [], []
+    differ, apart, failed, moved = [], [], [], []
     for ident, r in now.items():
         if ident in skip:
             continue
         b = before.get(ident)
         if b is None or sorted(b.get("tests", {})) != sorted(r["tests"]):
             apart.append(ident)
+        elif "seats" in r or "seats" in b:
+            if b.get("tests", {}) != r["tests"]:
+                differ.append(f"{ident} 試験 {b.get('tests')}→{r['tests']}")
+            elif b["state"] != r["state"]:
+                moved.append(f"{ident} {b['state']}→{r['state']}")
         elif b["state"] != r["state"]:
             differ.append(f"{ident} {b['state']}→{r['state']}")
         if r["state"] == "fail" or (b or {}).get("state") == "fail":
             failed.append(ident)
     base = {**row, "against": {"at": last["at"], "day": last["day"]}}
+    if moved:
+        base["moved_by_cards"] = moved
+    note = f"（搭乗証で動いた番号: {', '.join(moved[:5])}{'…' if len(moved) > 5 else ''}）" if moved else ""
     if differ:
         return {**base, "state": "fail", "reason": f"{last['day']} と結果が違う: {', '.join(differ[:5])}"}
     if failed:
@@ -294,8 +304,8 @@ def across_days(row: dict, items: list[dict], now: dict[str, dict], today: str) 
         return {**base, "state": "part", "reason": f"{last['day']} と比べられない番号（目録か試験が変わった）: {', '.join(apart[:5])}"}
     item = next(i for i in items if i["id"] == row["id"])
     if item.get("live"):
-        return {**base, "state": "part", "reason": f"{last['day']} と全番号が同じ。実物の確認が残る: {item['live']}"}
-    return {**base, "state": "pass", "reason": f"{last['day']} と全番号が同じ"}
+        return {**base, "state": "part", "reason": f"{last['day']} と全番号が同じ{note}。実物の確認が残る: {item['live']}"}
+    return {**base, "state": "pass", "reason": f"{last['day']} と全番号が同じ{note}"}
 
 
 def run(catalogue: Path, source: Path, only: list[str] | None = None, python: str | None = None, record: bool = True,

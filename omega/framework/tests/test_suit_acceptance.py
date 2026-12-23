@@ -105,6 +105,16 @@ class 受入(SuitCase):
         self.assertEqual((len(seen["runs"]), seen["days"]), (4, ["2026-12-22", "2026-12-23", "2026-12-24"]))
         self.assertEqual(seen["items"]["B-01"], {"runs": 4, "pass": 3, "days": 3}, "合格した回だけを数えない")
         self.assertEqual(seen["missing_records"], [])
+        # 搭乗証を見る番号は、日によって変わる実席の状態を含むので、試験の結果だけを比べる
+        (self.src / "tests" / "test_demo.py").write_text(DEMO, encoding="utf-8")
+        self.write({"id": "F-01"}, {"id": "B-01", "tests": ["test_demo.Demo.test_ほか"], "probe": "B-01", "live": "実物"}, {"id": "A-13", "across_days": True})
+        no = {"maker": {"card": "none", "why": "搭乗証が無い", "tests": {}}}
+        yes = {"maker": {"card": "valid", "why": "", "tests": {"B-01": {"result": "pass", "evidence": "実席"}}}}
+        accept.run(self.book, self.src, now=self.day(25), seen=no)
+        row = {r["id"]: r for r in accept.run(self.book, self.src, now=self.day(26), seen=yes)["items"]}["A-13"]
+        self.assertEqual(row["state"], "pass")
+        self.assertEqual(row["moved_by_cards"], ["B-01 part→pass"])
+        self.assertIn("搭乗証で動いた番号", row["reason"])
         Path(first["record"]).unlink()  # 都合の悪い回を消しても
         self.assertEqual(accept.history()["missing_records"], [first["stamp"]], "台帳の鎖に残る番号から分かる")
         with contextlib.redirect_stdout(io.StringIO()):
