@@ -17,7 +17,7 @@ write access to cgroup v2; without it ZEYIN still runs and reports a stop as
 unconfirmed.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/nanamarukanata-hub/zeyin-agent/zeyin-agent-v0.29.0/omega/framework/install.sh
+curl -fsSLO https://raw.githubusercontent.com/nanamarukanata-hub/zeyin-agent/zeyin-agent-v0.30.0/omega/framework/install.sh
 less install.sh   # read it first: it downloads one pinned release and checks it against SHA256SUMS
 sh install.sh     # installs into ~/.local/share/zeyin/venv; no sudo, no PATH or shell-file changes
 ```
@@ -39,7 +39,7 @@ Start `zeyin` in a terminal. Type `/menu` for shortcuts. Try `/write Draft a sho
 zeyin status --json                       # offline overview
 zeyin seat probe claude                   # inspect a configured CLI
 # Probe each assigned seat with --execute before use. This calls the provider
-# several times. Add --write for the implementer. Use disposable projects.
+# several times. Add --write for the implementer and --plan for the planner. Use disposable projects.
 zeyin team "Fix the sign in add()" --repo ./calc --test "python -m unittest" --disposable
                                             # prints the plan and a digest; nothing runs yet
 zeyin team "Fix the sign in add()" --repo ./calc --test "python -m unittest" --disposable \
@@ -78,7 +78,7 @@ kept under `zeyin legacy`. ZEYIN Novel is under `zeyin novel`
 
 ## Status
 
-0.29 is a Linux preview. Production acceptance requires independent live model
+0.30 is a Linux preview. Production acceptance requires independent live model
 families, owner-rated samples, recovery drills and repeatable runs across days.
 [Upgrade notes and owner review](omega/framework/QUICKSTART.md) · [Package map](CATALOG.md)
 

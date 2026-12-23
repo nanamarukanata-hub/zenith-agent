@@ -133,7 +133,13 @@ def g1_prose(ctx, text: str, task: dict) -> dict:
 
 def g1_claims(ctx, data: dict | None, sources: dict[str, str]) -> dict:
     """引用が、その資料に原文どおりあるか。出典の無い主張が1つでもあれば落とす。"""
-    if data is None or not isinstance(data.get("claims"), list):
+    if (not isinstance(data, dict) or not isinstance(data.get("claims"), list)
+            or not isinstance(data.get("counter", []), list)
+            or not isinstance(data.get("unverified", []), list)
+            or any(not isinstance(s, str) or not s.strip() for s in data.get("unverified", []))
+            or any(not isinstance(c, dict) or not isinstance(c.get("text"), str) or not c["text"].strip()
+                   or any(not isinstance(c.get(k, ""), str) for k in ("source", "quote"))
+                   for group in ("claims", "counter") for c in data.get(group, []))):
         return verdict(ctx, "G1", "unverifiable", [], _tool("evidence"))
     squash = lambda s: re.sub(r"\s+", "", s or "")
     found = []

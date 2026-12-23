@@ -1,5 +1,12 @@
 # ZEYIN Agent changelog
 
+## 0.30.0
+
+- A planner can return a summary and lists of steps, files, tests and unknowns. The engine rejects structured operations and privilege fields before a handoff, including on resume.
+- The reading probe checks scoped retrieval with synthetic documents. Use `--plan` for a planner and `--research` for research evidence. Request all needed roles together when reissuing a card. Each flag adds a provider call.
+- Acceptance checks editing, planning and research against assigned roles. A missing assignment or old card leaves the check incomplete. An older provisional card cannot authorize a planner.
+- Scoped search excludes overlapping vaults, undated notes for time-bounded queries and backends unable to verify the requested scope.
+
 ## 0.29.0
 
 - **Upgrade** · Start new runs for pending jobs. G3 requires an explicit owner decision for every active domain standard. G4 adoption requires a matching review, current generation, unchanged parent and a fresh automated replay. A rejected ancestor cannot be restored as the head.

@@ -1,4 +1,4 @@
-# ZEYIN Agent 0.29.0 · Linux preview
+# ZEYIN Agent 0.30.0 · Linux preview
 
 Use a dedicated virtual environment. On upgrade, save the old wheel and a consistent backup of `ZEYIN_HOME` first. Start fresh previews for outstanding work. Earlier runs lack sealed plans and reply evidence. Existing adoptions remain in the ledger. Rolling back requires the matching pre-upgrade data and wheel.
 
@@ -6,7 +6,7 @@ Use a dedicated virtual environment. On upgrade, save the old wheel and a consis
 
 Run `zeyin selfcheck`, then `zeyin status`. No model is called. In a terminal, run `zeyin` and enter `/menu`. Use `/seats` to see availability, `/use writer=NAME` to change a role, or `/use reset` to clear assignments. Configure three roles for a coding job in `~/.zeyin-agent/config.yaml` under `seats` (planner, implementer, reviewer). The reviewer must belong to a different family from the implementer.
 
-- Check the local seat definition with `zeyin seat probe NAME`. Adding `--execute` invokes the provider several times with synthetic tasks and may consume quota. Add `--write` for an implementer. Provisional cards only work on disposable jobs.
+- Check the local seat definition with `zeyin seat probe NAME`. Adding `--execute` invokes the provider several times with synthetic tasks and may consume quota. Use `--plan` for a planner, `--write` for an implementer and `--research` for sources and synthesis. Combine all relevant flags in a single invocation. A new card replaces the previous one. Provisional planner cards issued before 0.30 need a new probe. The base probe uses up to four calls and each flag adds up to one. Provisional cards only work on disposable jobs.
 - Use `/code`, `/write`, `/research` or `/play` followed by a request. Inspect with `/plan`. Use `/edit` for editing or `/do` for reading. Each preview can be used once. `/cancel` drops it.
 - `/board` shows pending approvals, pending decisions, unresolved effects, distribution and seat expiry. `zeyin --tui` opens the same data in two views. Press 1 for runs, 2 for status, Enter for details on narrow screens, PgUp/PgDn to scroll and q to exit.
 - `zeyin stop --now RUN` is independent of the screen. Check for a confirmed stop. When cgroup v2 cannot be used, stop verification may be unavailable.

@@ -92,7 +92,12 @@ def fixed_sources(where, planned):
 
 
 def _capabilities(seat, held) -> list[str]:
-    return sorted(set(held["capabilities"]) & set(seat.get("capabilities") or [])) if held else []
+    if not held:
+        return []
+    caps = set(held["capabilities"]) & set(seat.get("capabilities") or [])
+    if held["provisional"] and not any(t["id"] == "B-13" and t["result"] == "pass" for t in held["tests"]):
+        caps.discard("plan")
+    return sorted(caps)
 
 
 def plan(template: str, task: dict, principal: str) -> dict:
@@ -121,6 +126,8 @@ def plan(template: str, task: dict, principal: str) -> dict:
             problems.append(e.why)
             continue
         status, held, why = seats.card(seat)
+        if role == "planner" and status != "none" and "plan" not in _capabilities(seat, held):
+            problems.append(f"{role}: 段取りの実証が無い。zeyin seat probe {name} --execute --plan が必要")
         family = seat["pilot"]["family"]
         if role in MAKERS:
             maker = family
@@ -282,7 +289,17 @@ class Flow:
         if self.repo:
             self._baseline()
         for n, role in enumerate(r for r in roles if r not in MAKERS | REVIEWERS):
-            self.replies[role] = self.stage(f"{n:02d}-{role}", spec[role])
+            stage_id = f"{n:02d}-{role}"
+            text = self.stage(stage_id, spec[role])
+            if spec[role]["form"] == "plan":
+                # Recheck resumed stages. Forward only the advisory fields, without the raw wrapper.
+                proposal = packet.last_json(text)
+                if not policy.advisory_plan(proposal):
+                    decision = {"decision": "deny", "rule": "PLAN_FORMAT", "approval": None}
+                    self.deny(stage_id, decision, "run.execute")
+                    raise Halt("POLICY_DENIED", "段取りに操作・権限の指定か、形式外の欄がある", stage_id)
+                text = json.dumps(proposal, ensure_ascii=False, sort_keys=True)
+            self.replies[role] = text
         feedback, reviews = "", 0
         for loop in range(limits()["max_rework_loops"] + 1):
             self.replies[maker] = self.stage(f"10-{maker}-{loop}", spec[maker], feedback=feedback)
@@ -383,6 +400,8 @@ class Flow:
         if spec.get("seat_sha256") != audit.digest(seat):
             raise Halt("CARD_INVALID", "計画から席の定義が変わった", "seat")
         caps = _capabilities(seat, held if status != "none" else None)
+        if status != "none" and spec["role"] == "planner" and "plan" not in caps:
+            raise Halt("CARD_INVALID", "段取りの能力が無い。seat probe の --plan が必要", "seat")
         # 3 方針（起動の直前に、いまの承認と期限で判定し直す）
         context = {"principal": self.principal, "profile": self.plan["profile"], "card": status, "capabilities": caps, "role": spec["role"], "domain": self.domain,
                    "target_kind": self.plan["target_kind"], "protected_ready": protected.ready(), "path_zone": "worktree"}

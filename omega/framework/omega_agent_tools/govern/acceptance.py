@@ -167,26 +167,40 @@ def seat_evidence() -> dict[str, dict]:
     path = home() / "config.yaml"
     data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
     out = {}
-    for name in sorted(set((data.get("seats") or {}).values())):
+    assignments = data.get("seats") or {}
+    for name in sorted(set(assignments.values())):
+        roles = sorted(k for k, v in assignments.items() if v == name)
         try:
             status, card, why = seats.card(seats.get(name))
         except (seats.SeatError, OSError, ValueError) as e:
-            out[name] = {"card": "none", "why": getattr(e, "why", str(e)), "tests": {}}
+            out[name] = {"roles": roles, "card": "none", "why": getattr(e, "why", str(e)), "tests": {}}
             continue
         held = card if status != "none" else None
-        out[name] = {"card": status, "why": why, "issued_at": held and held.get("issued_at"),
+        out[name] = {"roles": roles, "card": status, "why": why, "issued_at": held and held.get("issued_at"),
                      "tests": {t["id"]: {"result": t["result"], "evidence": t["evidence"]} for t in (held or {}).get("tests", [])}}
     return out
+
+
+# Roles are fixed here, never inferred from a successful card.
+PROBE_ROLES = {"B-07": {"implementer"}, "B-13": {"planner"}, "B-17": {"sources", "synthesis"}}
+PROBE_FLAGS = {"B-07": " --write", "B-13": " --plan", "B-17": " --research"}
+
+
+def relevant(number, seen):
+    roles = PROBE_ROLES.get(number)
+    return {n: v for n, v in seen.items() if not roles or roles.intersection(v.get("roles", []))}
 
 
 def by_seats(number: str, seen: dict[str, dict]) -> tuple[str, str]:
     """実席の試験 number を、割り当てた席の全部が搭乗証で通しているか。"""
     if not seen:
         return "part", "席の割り当てが無い（config.yaml の seats）。実席の確認ができない"
+    seen = relevant(number, seen)
+    missing = PROBE_ROLES.get(number, set()).difference(*(v.get("roles", []) for v in seen.values()))
     failed = [n for n, v in seen.items() if v["tests"].get(number, {}).get("result") == "fail"]
     if failed:
         return "fail", f"実席で落ちた: {', '.join(failed)}"
-    lacking = []
+    lacking = [f"{role}（席の割り当てが無い）" for role in sorted(missing)]
     for name, v in seen.items():
         row = v["tests"].get(number)
         if v["card"] == "none":
@@ -196,7 +210,7 @@ def by_seats(number: str, seen: dict[str, dict]) -> tuple[str, str]:
         elif row["result"] != "pass":
             lacking.append(f"{name}（{row['evidence'][:80]}）")
     if lacking:
-        return "part", f"実席で確かめていない席: {'、'.join(lacking)}。zeyin seat probe 席 --execute"
+        return "part", f"実席で確かめていない席: {'、'.join(lacking)}。zeyin seat probe 席 --execute{PROBE_FLAGS.get(number, '')}"
     temporary = any(v["card"] == "provisional" for v in seen.values())
     return "pass", f"実席 {'・'.join(seen)} の搭乗証で合格" + ("（仮の搭乗証を含む）" if temporary else "")
 
@@ -220,6 +234,8 @@ def judge(items: list[dict], results: dict[str, str], found: dict[str, list[str]
             state, why = by_seats(item["probe"], seen)
             if state == "pass" and tests:
                 why = f"{len(tests)} 件合格。" + why
+        elif item.get("probe"):
+            state, why = "part", item.get("live") or "搭乗証の証拠が無い"
         elif item.get("live"):
             state, why = "part", "仕組みは合格。実物の確認が残る: " + item["live"]
         else:
@@ -227,7 +243,7 @@ def judge(items: list[dict], results: dict[str, str], found: dict[str, list[str]
         out[item["id"]] = {"id": item["id"], "state": state, "reason": why, "tests": got}
         if item.get("probe") and seen is not None:
             out[item["id"]]["seats"] = {n: {"card": v["card"], "issued_at": v.get("issued_at"), **v["tests"].get(item["probe"], {"result": None})}
-                                        for n, v in seen.items()}
+                                        for n, v in relevant(item["probe"], seen).items()}
     return out
 
 

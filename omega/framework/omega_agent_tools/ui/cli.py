@@ -535,7 +535,7 @@ def cmd_seat(a) -> Out:
         for n, s in seats.all_seats().items():
             c = seats.card(s)
             rows.append({"seat": n, "binary": bool(s["host"]["binary"]) and os.path.exists(os.path.expanduser(s["host"]["binary"])), "model": s["pilot"]["model"], "family": s["pilot"]["family"], "card": c[0],
-                         "capabilities": (c[1] or {}).get("capabilities", []) if c[0] != "none" else [], "why": c[2], "expires": s["auth"]["expires"]})
+                         "capabilities": engine_run._capabilities(s, c[1]) if c[0] != "none" else [], "why": c[2], "expires": s["auth"]["expires"]})
         return Out(rows, text=table([[r["seat"], "ある" if r["binary"] else "無い", r["model"], r["family"], P.state(r["card"]), ",".join(r["capabilities"]) or "—", r["expires"]] for r in rows], ["席", "実体", "モデル", "系統", "搭乗証", "確かめた能力", "認証の期限"]))
     if not a.seat:
         raise Usage("席の名前を付ける")
@@ -543,10 +543,10 @@ def cmd_seat(a) -> Out:
     if a.what == "card":
         status, held, why = seats.card(seat)
         return Out({"status": status, "card": held, "why": why}, exit=0 if status != "none" else 10, text=f"{a.seat}  {P.state(status)}  {why}" + ("\n" + table([[t["id"], P.state(t["result"]), t["evidence"]] for t in held["tests"]]) if held else ""))
-    got = probe.run(Ledger(), a.seat, execute=a.execute, write=a.write, keep=home() / "state/probes" if a.execute else None)
+    got = probe.run(Ledger(), a.seat, execute=a.execute, write=a.write, plan=a.plan, research=a.research, keep=home() / "state/probes" if a.execute else None)
     failed = [t for t in got["tests"] if t["result"] == "fail"]
     text = table([[t["id"], P.state(t["result"]), t["evidence"]] for t in got["tests"]], ["試験", "結果", "証拠"])
-    after = "\n\n席を呼んで確かめるには --execute（読む・欠けた依頼・止める・時間切れで4回、--write で書く試験も1回。止める2回は数秒で止める）"
+    after = "\n\n席を呼んで確かめるには --execute（読む・欠けた依頼・止める・時間切れで4回、--write・--plan・--research は各1回追加。止める2回は数秒で止める）"
     if a.execute:
         after = "\n\n落ちたので、前の搭乗証を取り下げた（名前を変えて残した）。直してから probe をやり直す" if got.get("withdrawn") else ""
     return Out(got, exit=1 if failed else 0, outcome="probed" if a.execute else "preview", text=text + after)
@@ -1114,7 +1114,7 @@ COMMANDS = {
     "approval": ("決める", "承認の一覧・取り消し", "list | show ID | revoke ID", _args(arg("what", choices=["list", "show", "revoke"]), arg("id", nargs="?")), cmd_approval, "0", "zeyin approval list", "approve"),
     "approve": ("決める", "許可する（本人だけ）。どこで許したかを必ず残す", "RUN --proof 場所 | --action A --scope S --sha256 H --proof 場所", _args(arg("run", nargs="?"), arg("--action"), arg("--scope"), arg("--sha256"), arg("--proof"), F("--standing"), arg("--paper"), arg("--signature")), cmd_approve, "0 許可  10 断る  11 署名待ち", 'zeyin approve R-code --proof "端末 12/22"', "approval"),
     "effect": ("決める", "反映の状態を見る・確かめ直す", "show ID | reconcile ID | apply ID", _args(arg("what", choices=["show", "reconcile", "apply"]), arg("id")), cmd_effect, "0  70 結果不明", "zeyin effect reconcile E-1", "accept"),
-    "seat": ("調べる", "席の一覧・搭乗証・適合試験", "list | card 席 | probe 席 [--execute] [--write]", _args(arg("what", choices=["list", "card", "probe"]), arg("seat", nargs="?"), F("--execute"), F("--write")), cmd_seat, "0  1 不合格  10 搭乗証なし", "zeyin seat probe codex", "doctor"),
+    "seat": ("調べる", "席の一覧・搭乗証・適合試験", "list | card 席 | probe 席 [--execute] [--write] [--plan] [--research]", _args(arg("what", choices=["list", "card", "probe"]), arg("seat", nargs="?"), F("--execute"), F("--write"), F("--plan"), F("--research")), cmd_seat, "0  1 不合格  10 搭乗証なし", "zeyin seat probe codex", "doctor"),
     "packet": ("調べる", "ウェブの席へ手渡しで依頼し、返答を戻す", "export --file F --role 役 | import --file F", _args(arg("what", choices=["export", "import"]), arg("--file", required=True), arg("--role", default="planner"), arg("--domain", default="coding", choices=["coding", "writing", "research"]), arg("--form", default="plan"), arg("--run")), cmd_packet, "0  10 別の依頼への返答", "zeyin packet export --file q.md", "seat"),
     "brain": ("調べる", "記憶を引く・候補を入れる・認める", "query 語… --domain D | propose | inbox | review ID --yes|--no | stats | canary | export",
               _args(arg("what", choices=["query", "propose", "inbox", "review", "stats", "canary", "export"]), arg("terms", nargs="*"), arg("--domain", choices=["coding", "writing"]), arg("--work"), arg("--branch"), arg("--at"), arg("--kind", default="fact", choices=["fact", "decision", "procedure", "state"]), arg("--body"), arg("--source"), arg("--quote"), F("--yes"), F("--no"), arg("--to")), cmd_brain, "0  2 引けない", "zeyin brain query 停止 stop --domain coding", "team-research"),
