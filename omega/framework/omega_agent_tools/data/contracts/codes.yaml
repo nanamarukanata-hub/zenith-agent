@@ -143,7 +143,7 @@ failure_classes:
 default_failure_rules:
   - {class: EGRESS_BLOCKED,   pattern: 'ERR_PROXY_TUNNEL|proxy refused|\b403 from proxy|tunnel failed.{0,40}\b403\b'}
   - {class: FLAG_INVALID,     pattern: '(unknown|unrecognized|unexpected|invalid)\s+(option|argument|flag|command)|no such option'}
-  - {class: AUTH_EXPIRED,     pattern: '(http\S*|status\s*code|status|error|code)\W{1,4}401\b|unauthori[sz]ed|not logged in|login required|token (has )?expired'}
+  - {class: AUTH_EXPIRED,     pattern: '(http\S*|status\s*code|status|error|code)\W{1,4}401\b|unauthori[sz]ed|not logged in|login required|token (has )?expired|no usable (auth )?profiles?'}
   - {class: QUOTA_EXHAUSTED,  pattern: '(http\S*|status\s*code|status|error|code)\W{1,4}429\b|too many requests|rate limit|quota (exceeded|exhausted)|usage limit'}
   - {class: PROVIDER_ERROR,   pattern: '(http\S*|status\s*code|status|error|code)\W{1,4}50[0-9]\b|internal server error|bad gateway|service unavailable|connection (reset|refused|aborted)|timed? ?out'}
   - {class: REQUEST_REJECTED, pattern: '(http\S*|status\s*code|status|error|code)\W{1,4}4(00|04|22)\b|bad request|unprocessable (entity|content)|unsupported (service_tier|model|parameter)'}
@@ -177,6 +177,8 @@ event_types:
   - governance.changed
   - machine.changed
   - acceptance.recorded
+  - restore.drilled
+  - calibration.recorded
   - card.issued
   - card.revoked
   - checkpoint.signed

@@ -11,7 +11,8 @@
 - needs: ほかの番号が全部合格であること。
 - manual: 機械では確かめない。理由だけ出し、合格にしない。
 - live: 仕組みの試験は流すが、実物での確認が残る。合格にせず「一部」にする。
-- across_days: 別の日の回と、番号ごとの結果が同じかを比べる。
+- across_days: 別の日の回と、番号ごとの結果が同じかを比べる。同じ版・同じ目録で全番号を流した回だけを相手にする。
+- evidence: 手作業や実物の分を、この機械の記録から判定する（evidence.py の名前。restore・severity など）。
 """
 from __future__ import annotations
 
@@ -22,18 +23,27 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import evidence
+
 STATES = ("pass", "fail", "part", "manual", "missing")
 MARK = "@@ZEYIN-ACCEPTANCE@@"
+WHY = "@@ZEYIN-ACCEPTANCE-WHY@@"
 RUNNER = r'''
 import json, sys, unittest
-got = {}
+got, why = {}, {}
 class Result(unittest.TestResult):
     def addSuccess(self, t): got[t.id()] = "pass"
-    def addFailure(self, t, e): got[t.id()] = "fail"
-    def addError(self, t, e): got[getattr(t, "id", lambda: str(t))()] = "fail"
+    def addFailure(self, t, e):
+        got[t.id()] = "fail"
+        why[t.id()] = self._exc_info_to_string(e, t)[-1500:]
+    def addError(self, t, e):
+        name = getattr(t, "id", lambda: str(t))()
+        got[name] = "fail"
+        why[name] = self._exc_info_to_string(e, t)[-1500:]
     def addSkip(self, t, r): got[t.id()] = "skip"
     def addExpectedFailure(self, t, e): got[t.id()] = "pass"
     def addUnexpectedSuccess(self, t): got[t.id()] = "fail"
@@ -47,9 +57,11 @@ for name in sys.argv[1:]:
         continue
     if len(loader.errors) > before:
         got[name] = "missing"
+        why[name] = str(loader.errors[-1])[-1500:]
         continue
     suite.addTest(found)
 suite.run(Result())
+print("\n''' + WHY + r'''" + json.dumps(why), flush=True)
 print("\n''' + MARK + r'''" + json.dumps(got), flush=True)  # 符号化に関わらず読めるよう ASCII で
 '''
 
@@ -85,6 +97,8 @@ def load(path: Path) -> dict:
                 raise AcceptError(f"{item['id']} の {key} は一覧で書く")
         if "probe" in item and not re.fullmatch(r"B-\d{2}", str(item["probe"])):
             raise AcceptError(f"{item['id']} の probe は搭乗証の試験番号（B-01 の形）で書く")
+        if "evidence" in item and item["evidence"] not in evidence.KINDS:
+            raise AcceptError(f"{item['id']} の evidence は {', '.join(evidence.KINDS)} のどれか")
     for item in items:
         unknown = [n for n in item.get("needs", []) if n not in seen]
         if unknown:
@@ -122,9 +136,34 @@ def by_name(ident: str, names: list[str]) -> list[str]:
     return [n for n in names if pattern.search(n.rsplit(".", 1)[-1])]
 
 
-def run_tests(source: Path, names: list[str], python: str | None = None, timeout: int = 3600) -> dict[str, str]:
+def _split(names: list[str], jobs: int) -> list[list[str]]:
+    """試験のファイルごとにまとめ、数の多い順に、いちばん少ない組へ入れる（同じファイルの試験は同じ子で流す）。"""
+    files: dict[str, list[str]] = {}
+    for name in names:
+        files.setdefault(name.split(".", 1)[0], []).append(name)
+    groups = [[] for _ in range(max(1, min(jobs, len(files))))]
+    for rows in sorted(files.values(), key=len, reverse=True):
+        sizes = [len(g) for g in groups]
+        groups[sizes.index(min(sizes))].extend(rows)
+    return groups
+
+
+def run_tests(source: Path, names: list[str], python: str | None = None, timeout: int = 3600, jobs: int | None = None,
+              why: dict | None = None) -> dict[str, str]:
+    """番号の試験を、独立した子（作業場所・HOME は子ごと）に分けて並べて流す。why を渡すと、落ちた試験の理由（例外の末尾）を入れる。"""
     if not names:
         return {}
+    jobs = jobs or min(3, os.cpu_count() or 1)
+    groups = _split(names, jobs)
+    with ThreadPoolExecutor(max_workers=len(groups)) as pool:
+        parts = list(pool.map(lambda g: _run_group(source, g, python, timeout, why), groups))
+    out = {}
+    for part in parts:
+        out.update(part)
+    return out
+
+
+def _run_group(source: Path, names: list[str], python: str | None, timeout: int, why: dict | None = None) -> dict[str, str]:
     with tempfile.TemporaryDirectory(prefix="zeyin-acceptance-") as tmp:
         # 決まった名前だけを渡す。Windows の子は SYSTEMROOT などが無いと動かない
         keep = ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT")
@@ -143,6 +182,9 @@ def run_tests(source: Path, names: list[str], python: str | None = None, timeout
     if line is None:
         raise AcceptError(f"試験の結果が読めない（終了コード {done.returncode}）: {done.stderr.strip()[-300:]}")
     got = json.loads(line[len(MARK):])
+    told = next((l for l in reversed(done.stdout.splitlines()) if l.startswith(WHY)), None)
+    if why is not None and told:
+        why.update(json.loads(told[len(WHY):]))
     # 名前で頼んだ試験の結果を、クラスや束で頼んだ分も含めて名前ごとにまとめる
     out = {}
     for name in names:
@@ -215,7 +257,8 @@ def by_seats(number: str, seen: dict[str, dict]) -> tuple[str, str]:
     return "pass", f"実席 {'・'.join(seen)} の搭乗証で合格" + ("（仮の搭乗証を含む）" if temporary else "")
 
 
-def judge(items: list[dict], results: dict[str, str], found: dict[str, list[str]], seen: dict[str, dict] | None = None) -> dict[str, dict]:
+def judge(items: list[dict], results: dict[str, str], found: dict[str, list[str]], seen: dict[str, dict] | None = None,
+          check=None) -> dict[str, dict]:
     """番号ごとの、自分の試験だけから見た状態。needs は settle で足す。seen は席ごとの搭乗証（seat_evidence）。"""
     out = {}
     for item in items:
@@ -224,10 +267,14 @@ def judge(items: list[dict], results: dict[str, str], found: dict[str, list[str]
         bad = [t for t, v in got.items() if v in ("fail", "missing")]
         if bad:
             state, why = "fail", "落ちた・見つからない試験: " + ", ".join(t.rsplit(".", 1)[-1] for t in bad[:3])
-        elif not tests and not item.get("needs") and not item.get("across_days") and not item.get("probe"):
+        elif not tests and not item.get("needs") and not item.get("across_days") and not item.get("probe") and not item.get("evidence"):
             state, why = ("manual", item["manual"]) if item.get("manual") else ("missing", "確かめる試験がまだ無い")
         elif any(v == "skip" for v in got.values()):
             state, why = "part", "飛ばした試験がある"
+        elif item.get("evidence") and check is not None:
+            state, why = check(item["evidence"])
+            if state == "pass" and tests:
+                why = f"{len(tests)} 件合格。" + why
         elif item.get("manual"):
             state, why = "part", item["manual"]
         elif item.get("probe") and seen is not None:
@@ -241,6 +288,8 @@ def judge(items: list[dict], results: dict[str, str], found: dict[str, list[str]
         else:
             state, why = "pass", f"{len(tests)} 件合格" if tests else ""
         out[item["id"]] = {"id": item["id"], "state": state, "reason": why, "tests": got}
+        if item.get("evidence") and check is not None:
+            out[item["id"]]["evidence"] = item["evidence"]
         if item.get("probe") and seen is not None:
             out[item["id"]]["seats"] = {n: {"card": v["card"], "issued_at": v.get("issued_at"), **v["tests"].get(item["probe"], {"result": None})}
                                         for n, v in relevant(item["probe"], seen).items()}
@@ -282,13 +331,20 @@ def records() -> list[dict]:
     return rows
 
 
-def across_days(row: dict, items: list[dict], now: dict[str, dict], today: str) -> dict:
-    """前の日の最後の回と、番号ごとの状態と試験の組を比べる。
+def across_days(row: dict, items: list[dict], now: dict[str, dict], today: str, run: dict | None = None) -> dict:
+    """前の日の回のうち、同じ版・同じ目録で全番号を流した最後の回と、番号ごとの状態と試験の組を比べる。
     搭乗証を見る番号（seats のある行）は、日によって変わる実席の状態（出し直し・取り下げ）を含むので、試験の結果だけを比べ、
     搭乗証で動いた状態は理由に別に出す。"""
     earlier = [r for r in records() if r.get("day") and r["day"] != today and not r.get("broken")]
     if not earlier:
         return {**row, "state": "missing", "reason": "別の日の回がまだ無い（今日の回は残した）"}
+    if run is not None:
+        head, book = run.get("head"), run.get("catalogue")
+        same = [r for r in earlier if (r.get("source") or {}).get("head") == head and not (head and (r.get("source") or {}).get("dirty"))
+                and (r.get("catalogue") or {}).get("sha256") == book and not r.get("only")]
+        if not same:
+            return {**row, "state": "part", "reason": "別の日に同じ版・同じ目録で全番号を流した回がまだ無い（今日の回は残した）"}
+        earlier = same
     last = earlier[-1]
     before = {r["id"]: r for r in last.get("items", [])}
     skip = {i["id"] for i in items if i.get("across_days")}
@@ -299,7 +355,7 @@ def across_days(row: dict, items: list[dict], now: dict[str, dict], today: str) 
         b = before.get(ident)
         if b is None or sorted(b.get("tests", {})) != sorted(r["tests"]):
             apart.append(ident)
-        elif "seats" in r or "seats" in b:
+        elif "seats" in r or "seats" in b or "evidence" in r or "evidence" in b:
             if b.get("tests", {}) != r["tests"]:
                 differ.append(f"{ident} 試験 {b.get('tests')}→{r['tests']}")
             elif b["state"] != r["state"]:
@@ -325,8 +381,9 @@ def across_days(row: dict, items: list[dict], now: dict[str, dict], today: str) 
 
 
 def run(catalogue: Path, source: Path, only: list[str] | None = None, python: str | None = None, record: bool = True,
-        principal: str = "unknown", now: datetime | None = None, seen: dict[str, dict] | None = None) -> dict:
-    """seen を渡さなければ、この機械の割り当てた席の搭乗証を読む。"""
+        principal: str = "unknown", now: datetime | None = None, seen: dict[str, dict] | None = None,
+        jobs: int | None = None, check=evidence.check) -> dict:
+    """seen を渡さなければ、この機械の割り当てた席の搭乗証を読む。check は evidence を判定する関数。"""
     from . import audit
     book = load(catalogue)
     source = source_dir(source)
@@ -342,24 +399,27 @@ def run(catalogue: Path, source: Path, only: list[str] | None = None, python: st
         items = [i for i in items if i["id"] in wanted]
     names = all_tests(source)
     found = {i["id"]: list(dict.fromkeys(list(i.get("tests", [])) + by_name(i["id"], names))) for i in items}
-    results = run_tests(source, sorted({t for ts in found.values() for t in ts}), python=python)
+    why: dict[str, str] = {}
+    results = run_tests(source, sorted({t for ts in found.values() for t in ts}), python=python, jobs=jobs, why=why)
     now = now or datetime.now(timezone.utc)
     stamp, today = now.strftime("%Y%m%dT%H%M%S%fZ"), now.strftime("%Y-%m-%d")
     if seen is None and any(i.get("probe") for i in items):
         seen = seat_evidence()
-    base = judge(items, results, found, seen)
+    base = judge(items, results, found, seen, check)
     first = settle(items, base)  # 別の日の回とは、needs まで足した状態で比べる（残す記録もその状態）
+    head = _head(source)
+    this = {"head": head["head"], "catalogue": audit.digest(book)}
     for item in items:
         if item.get("across_days"):
-            base[item["id"]] = across_days(base[item["id"]], items, first, today)
+            base[item["id"]] = across_days(base[item["id"]], items, first, today, this)
     states = settle(items, base)
     rows = [states[i["id"]] for i in items]
     counts = {s: sum(1 for r in rows if r["state"] == s) for s in STATES}
     from .. import __version__
     got = {"schema": "zeyin/acceptance@1", "at": now.isoformat(timespec="seconds"), "day": today, "stamp": stamp, "version": __version__,
-           "principal": principal, "source": _head(source), "only": sorted(only) if only else None,
+           "principal": principal, "source": head, "only": sorted(only) if only else None,
            "catalogue": {"path": str(Path(catalogue).resolve()), "sha256": audit.digest(book)}, "counts": counts, "items": rows,
-           "ok": counts["fail"] == 0}
+           "failures": dict(sorted(why.items())), "ok": counts["fail"] == 0}
     if record:
         path = folder() / f"{stamp}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -402,3 +462,26 @@ def history() -> dict:
             "items": {k: {"runs": v["runs"], "pass": v["pass"], "days": len(v["days"])} for k, v in sorted(tally.items())},
             "days": sorted({r.get("day") for r in rows if r.get("day")}),
             "missing_records": gone, "unchained": sorted(on_disk - set(chained) - {None})}
+
+
+def certify() -> dict:
+    """1.0（商用認定）の条件。最新の全番号の回と台帳だけから出す。本人の承認の代行はしない。"""
+    rows = [r for r in records() if not r.get("broken") and not r.get("only")]
+    seen = history()
+    blockers = []
+    if not rows:
+        return {"ok": False, "version": None, "blockers": ["全番号を流した受入の回が無い（zeyin acceptance --fresh REPO）"], "open": []}
+    last = rows[-1]
+    open_rows = [{"id": r["id"], "state": r["state"], "reason": r["reason"]} for r in last["items"] if r["state"] != "pass"]
+    if open_rows:
+        blockers.append(f"合格でない番号 {len(open_rows)} 件")
+    if seen["missing_records"]:
+        blockers.append("台帳にあるのに記録が無い回がある（消した回がある）")
+    source = last.get("source") or {}
+    if not source.get("head") or source.get("dirty"):
+        blockers.append("最新の回が、コミットした版の置き場で流れていない")
+    if not any(r.get("against") and r["state"] == "pass" for r in last["items"]):
+        blockers.append("別の日の再現（A-13）が合格していない")
+    return {"ok": not blockers, "version": last.get("version"), "at": last.get("at"), "head": source.get("head"), "record": last.get("stamp"),
+            "blockers": blockers, "open": open_rows,
+            "after": ["切替・1.0 への昇格・公開は、本人の承認を3つ別々に取る（O-07）"]}

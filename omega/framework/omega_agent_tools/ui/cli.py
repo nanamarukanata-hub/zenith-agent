@@ -371,10 +371,31 @@ def cmd_verify(a) -> Out:
 
 def cmd_standards(a) -> Out:
     from ..govern import standards
+    if a.what == "judge":
+        from datetime import datetime
+        from ..cockpit import judge
+        if not a.samples or not a.out:
+            raise Usage("--samples 標本20件の置き場 --out 判定表 が要る")
+        name = a.seat or config()["seats"].get("reviewer")
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        got = judge.run(Ledger(), Path(a.samples), name, Path(a.out), keep=home() / "state/calibration" / stamp, execute=a.execute)
+        if got["did"] == "preview":
+            text = f"予行です。{name} に標本{got['samples']}件（{got['bytes']} バイト）を1回で判定させる。流すには --execute（利用枠を1回使う）"
+        else:
+            text = f"{name}（{got['model'] or 'モデル名なし'}）の判定: 不合格 {got['rejects']}/{got['samples']}。{got['out']}"
+        return Out(got, outcome="preview" if got["did"] == "preview" else "judged", text=text)
     if a.what == "calibrate":
         if not a.file or not a.rounds:
             raise Usage("--file 本人の判定 --rounds 1回目 2回目 が要る")
-        result = standards.calibrate(*(standards.read(Path(p)) for p in (a.file, *a.rounds)))
+        sheets = [standards.read(Path(p)) for p in (a.file, *a.rounds)]
+        if a.samples:
+            from ..cockpit import judge
+            sheets[0] = judge.by_hash(Path(a.samples), sheets[0])
+        if a.execute:
+            owner_only()
+            result = standards.record_calibration(Ledger(), *sheets, policy.principal())
+        else:
+            result = standards.calibrate(*sheets)
         rows = [[i, r["errors"], r["fatal_misses"]] for i, r in enumerate(result["rounds"], 1)]
         return Out(result, exit=0 if result["ok"] else 1, outcome="pass" if result["ok"] else "fail",
                    text=table(rows, ["回", "誤り", "致命的見逃し"]) + f"\n判定のぶれ {result['disagreements']} 件。審査権限は本人のまま")
@@ -543,10 +564,10 @@ def cmd_seat(a) -> Out:
     if a.what == "card":
         status, held, why = seats.card(seat)
         return Out({"status": status, "card": held, "why": why}, exit=0 if status != "none" else 10, text=f"{a.seat}  {P.state(status)}  {why}" + ("\n" + table([[t["id"], P.state(t["result"]), t["evidence"]] for t in held["tests"]]) if held else ""))
-    got = probe.run(Ledger(), a.seat, execute=a.execute, write=a.write, plan=a.plan, research=a.research, keep=home() / "state/probes" if a.execute else None)
+    got = probe.run(Ledger(), a.seat, execute=a.execute, write=a.write, plan=a.plan, research=a.research, assets=a.assets, keep=home() / "state/probes" if a.execute else None)
     failed = [t for t in got["tests"] if t["result"] == "fail"]
     text = table([[t["id"], P.state(t["result"]), t["evidence"]] for t in got["tests"]], ["試験", "結果", "証拠"])
-    after = "\n\n席を呼んで確かめるには --execute（読む・欠けた依頼・止める・時間切れで4回、--write・--plan・--research は各1回追加。止める2回は数秒で止める）"
+    after = "\n\n席を呼んで確かめるには --execute（読む・欠けた依頼・止める・時間切れで4回、--write・--plan・--research・--assets は各1回追加。止める2回は数秒で止める）"
     if a.execute:
         after = "\n\n落ちたので、前の搭乗証を取り下げた（名前を変えて残した）。直してから probe をやり直す" if got.get("withdrawn") else ""
     return Out(got, exit=1 if failed else 0, outcome="probed" if a.execute else "preview", text=text + after)
@@ -875,6 +896,22 @@ def cmd_launchers(a) -> Out:
 
 def cmd_backup(a) -> Out:
     from ..supply import backup
+    if a.what == "drill":
+        from ..supply import drill
+        try:
+            if not a.execute:
+                got = drill.plan()
+                return Out(got, outcome="preview", text=f"予行です。退避 {got['snapshot']}（{got['taken_at'][:19]}）から {len(got['paths'])} 置き場を使い捨ての場所へ戻し、実物と照合する。流すには --execute")
+            gate = machine_gate("復元の訓練")
+            got = drill.run(Ledger(), gate["principal"])
+        except drill.DrillError as e:
+            raise Usage(str(e))
+        machine_event(gate, ("drill", got["stamp"], audit.digest(got)), "pass" if got["ok"] else "failed")
+        text = (f"{P('ok', '[合格]') if got['ok'] else P('bad', '[失敗]')} 退避 {got['snapshot']} から戻して照合: ファイル {got['files']}・違い {got['missing']}・余り {got['extra']}"
+                f"・除外の混入 {len(got['excluded_present'])}・退避に無いリンク先 {len(got['unbacked_links'])}・台帳 {'合格' if got['ledger']['ok'] else '不合格'}")
+        for row in got["examples"][:10] + got["unbacked_links"][:10]:
+            text += f"\n  {row}"
+        return Out(got, exit=0 if got["ok"] else 70, outcome="done" if got["ok"] else "failed", text=text)
     if a.what == "restore":
         if not a.to:
             raise Usage("戻し先の新しいフォルダを --to に付ける")
@@ -913,6 +950,15 @@ def cmd_acceptance(a) -> Out:
     import tempfile
     from ..govern import acceptance as accept
     try:
+        if a.what == "certify":
+            got = accept.certify()
+            names = {"fail": P("bad", "不合格"), "part": P("wait", "一部"), "manual": "手で", "missing": "無い"}
+            text = (P("ok", "[認定できる]") if got["ok"] else P("wait", "[まだ認定できない]")) + f"  版 {got['version'] or '—'}  回 {got.get('record') or '—'}"
+            text += "".join(f"\n・{b}" for b in got["blockers"])
+            if got["open"]:
+                text += "\n\n" + table([[r["id"], names.get(r["state"], r["state"]), r["reason"]] for r in got["open"]], ["番号", "結果", "理由"])
+            text += "".join(f"\n{x}" for x in got.get("after", []))
+            return Out(got, outcome="pass" if got["ok"] else "incomplete", exit=0 if got["ok"] else 1, text=text)
         if a.what == "history":
             got = accept.history()
             rows = [[r["at"] or "—", r["version"] or "—", (r["head"] or "—")[:9], "合格" if r["ok"] else "不合格" if r.get("counts") else "壊れた",
@@ -939,7 +985,7 @@ def cmd_acceptance(a) -> Out:
                 source = Path(a.source)
             else:
                 raise Usage("試験の入った置き場を --source DIR か --fresh REPO で渡す")
-            got = accept.run(catalogue, source, only=only, python=a.python, principal=policy.principal())
+            got = accept.run(catalogue, source, only=only, python=a.python, principal=policy.principal(), jobs=a.jobs)
         if a.fresh:
             got["source"]["path"] = f"{a.fresh}（まっさらな複製{'・' + a.ref if a.ref else ''}）"
     except accept.AcceptError as e:
@@ -951,6 +997,10 @@ def cmd_acceptance(a) -> Out:
     text = table(rows, ["番号", "結果", "理由"]) + (f"\n\n合格 {c['pass']}  不合格 {c['fail']}  一部 {c['part']}  手で {c['manual']}  無い {c['missing']}"
                                                 f"\n版 {got['version']}  複製 {(got['source']['head'] or '—')[:12]}{'（未保存の変更あり）' if got['source']['dirty'] else ''}"
                                                 f"\n{got.get('record', '残していない')}")
+    told = got.get("failures") or {}
+    if told:  # 落ちた試験ごとに、例外の最後の行（全文は記録の failures）
+        last = lambda t: next((l.strip() for l in reversed(t.splitlines()) if l.strip()), "")
+        text += "\n\n落ちた理由:\n" + "\n".join(f"  {k.rsplit('.', 1)[-1]}: {last(v)[:200]}" for k, v in list(told.items())[:10])
     return Out(got, outcome="pass" if got["ok"] else "fail", exit=0 if got["ok"] else 1, text=text)
 
 
@@ -1136,9 +1186,9 @@ COMMANDS = {
     "gate": ("確かめる", "ゲートごとの判定と、指摘の原文を見る", "RUN", _args(arg("run")), cmd_gate, "0", "zeyin gate R-code", "verify"),
     "audit": ("確かめる", "監査の記録を見る・鎖と控えを照合する", "show | verify | checkpoint", _args(arg("what", choices=["show", "verify", "checkpoint"]), arg("--run"), arg("--limit", type=int, default=40)), cmd_audit, "0  70 改竄か欠け", "zeyin audit verify", "status"),
     "selfcheck": ("確かめる", "スーツ自身を点検する（通信なし）", "[--tests]", _args(F("--tests")), cmd_selfcheck, "0 合格  1 不合格", "zeyin selfcheck", "version"),
-    "standards": ("確かめる", "基準の確認・重大度の確定・盲検の2回の結果を照合する",
-                  "list | confirm --file JSON --execute | calibrate --file JSON --rounds JSON JSON",
-                  _args(arg("what", choices=["list", "confirm", "calibrate"]), arg("--file"), arg("--rounds", nargs=2), F("--execute")),
+    "standards": ("確かめる", "基準の確認・重大度の確定・審査役の盲検の判定と照合",
+                  "list | confirm --file JSON --execute | judge --samples DIR --out JSON [--seat 席] [--execute] | calibrate --file JSON --rounds JSON JSON [--samples DIR] [--execute]",
+                  _args(arg("what", choices=["list", "confirm", "judge", "calibrate"]), arg("--file"), arg("--samples"), arg("--out"), arg("--seat"), arg("--rounds", nargs=2), F("--execute")),
                   cmd_standards, "0 成功  1 校正不合格  10 拒否", "zeyin standards list", "review, gate"),
     "review": ("決める", "G3 の基準と成果物を表示し、本人が条文ごとに審査する", "RUN [--candidate ID --pass ID ... --fail ID ...]",
                _args(arg("run"), arg("--candidate"), arg("--pass", dest="passing", nargs="+", default=[]), arg("--fail", nargs="+", default=[])),
@@ -1150,7 +1200,7 @@ COMMANDS = {
     "approval": ("決める", "承認の一覧・取り消し", "list | show ID | revoke ID", _args(arg("what", choices=["list", "show", "revoke"]), arg("id", nargs="?")), cmd_approval, "0", "zeyin approval list", "approve"),
     "approve": ("決める", "許可する（本人だけ）。どこで許したかを必ず残す", "RUN --proof 場所 | --action A --scope S --sha256 H --proof 場所", _args(arg("run", nargs="?"), arg("--action"), arg("--scope"), arg("--sha256"), arg("--proof"), F("--standing"), arg("--paper"), arg("--signature")), cmd_approve, "0 許可  10 断る  11 署名待ち", 'zeyin approve R-code --proof "端末 12/22"', "approval"),
     "effect": ("決める", "反映の状態を見る・確かめ直す", "show ID | reconcile ID | apply ID", _args(arg("what", choices=["show", "reconcile", "apply"]), arg("id")), cmd_effect, "0  70 結果不明", "zeyin effect reconcile E-1", "accept"),
-    "seat": ("調べる", "席の一覧・搭乗証・適合試験", "list | card 席 | probe 席 [--execute] [--write] [--plan] [--research]", _args(arg("what", choices=["list", "card", "probe"]), arg("seat", nargs="?"), F("--execute"), F("--write"), F("--plan"), F("--research")), cmd_seat, "0  1 不合格  10 搭乗証なし", "zeyin seat probe codex", "doctor"),
+    "seat": ("調べる", "席の一覧・搭乗証・適合試験", "list | card 席 | probe 席 [--execute] [--write] [--plan] [--research] [--assets]", _args(arg("what", choices=["list", "card", "probe"]), arg("seat", nargs="?"), F("--execute"), F("--write"), F("--plan"), F("--research"), F("--assets")), cmd_seat, "0  1 不合格  10 搭乗証なし", "zeyin seat probe codex", "doctor"),
     "packet": ("調べる", "ウェブの席へ手渡しで依頼し、返答を戻す", "export --file F --role 役 | import --file F", _args(arg("what", choices=["export", "import"]), arg("--file", required=True), arg("--role", default="planner"), arg("--domain", default="coding", choices=["coding", "writing", "research"]), arg("--form", default="plan"), arg("--run")), cmd_packet, "0  10 別の依頼への返答", "zeyin packet export --file q.md", "seat"),
     "brain": ("調べる", "記憶を引く・候補を入れる・認める", "query 語… --domain D | propose | inbox | review ID --yes|--no | stats | canary | export",
               _args(arg("what", choices=["query", "propose", "inbox", "review", "stats", "canary", "export"]), arg("terms", nargs="*"), arg("--domain", choices=["coding", "writing"]), arg("--work"), arg("--branch"), arg("--at"), arg("--kind", default="fact", choices=["fact", "decision", "procedure", "state"]), arg("--body"), arg("--source"), arg("--quote"), F("--yes"), F("--no"), arg("--to")), cmd_brain, "0  2 引けない", "zeyin brain query 停止 stop --domain coding", "team-research"),
@@ -1158,8 +1208,8 @@ COMMANDS = {
     "env": ("構築", "作業環境を、目録どおりに作る・照合する・戻す・写し取る", "plan | apply --execute --expect-plan D | verify | rollback ID --execute | capture [--keep] [--execute] | service [--boot [--remove]] [--execute] | rebuild [--execute]",
             _args(arg("what", choices=["plan", "apply", "verify", "rollback", "capture", "service", "rebuild"]), arg("id", nargs="?"), arg("--only", action="append"), F("--execute"), arg("--expect-plan"), F("--keep"), F("--boot"), F("--remove")), cmd_env, "0  1 目録と違う  70 途中で止まった", "zeyin env plan", "doctor, launchers"),
     "launchers": ("構築", "起動子をまとめて切り替える・戻す", "plan | switch --execute --expect-plan D | restore ID --execute", _args(arg("what", choices=["plan", "switch", "restore"]), arg("id", nargs="?"), F("--execute"), arg("--expect-plan"), arg("--paper"), arg("--signature")), cmd_launchers, "0  11 署名待ち  70 切替失敗", "zeyin launchers plan", "env"),
-    "backup": ("構築", "台帳と記録を退避し、復元して確かめる。退避から新しいフォルダへ戻す", "[run] | restore --to DIR [--snapshot ID] [--repo R --password-file F] --execute",
-               _args(arg("what", nargs="?", default="run", choices=["run", "restore"]), arg("--to"), arg("--snapshot", default="latest"), arg("--repo"), arg("--password-file"), F("--execute")), cmd_backup,
+    "backup": ("構築", "台帳と記録を退避し、復元して確かめる。退避から新しいフォルダへ戻す。退避だけから戻せるかを訓練する", "[run] | restore --to DIR [--snapshot ID] [--repo R --password-file F] --execute | drill [--execute]",
+               _args(arg("what", nargs="?", default="run", choices=["run", "restore", "drill"]), arg("--to"), arg("--snapshot", default="latest"), arg("--repo"), arg("--password-file"), F("--execute")), cmd_backup,
                "0  70 復元できない", "zeyin backup", "audit, env"),
     "catalog": ("供給", "資産の目録を作り直す・照合する", "build | check | skills [--source DIR] [--lock]", _args(arg("what", choices=["build", "check", "skills"]), arg("--source"), F("--lock")), cmd_catalog, "0  1 ずれている", "zeyin catalog check", "dist"),
     "dist": ("供給", "スキルの束を作る・照合する・受領を記録する", "build --target T --source DIR | verify --source 束 [--deployed DIR] [--target T] | receipt --target T --bundle B | status | check [--target T] | deliver --target T [--execute] | rollback ID --execute",
@@ -1167,8 +1217,8 @@ COMMANDS = {
     "push-check": ("供給", "外へ送る前に、送り先・秘密・私的な語・履歴を調べる", "[--remote R] [--expect 所有者/名前] [--base 版]", _args(arg("--repo"), arg("--remote", default="origin"), arg("--expect"), arg("--base")), cmd_push_check, "0 送ってよい  10 送らない", "zeyin push-check --remote origin", "version"),
     "watch": ("調べる", "見張り：台帳の鎖・結果不明の変更・常駐・作業環境・配布先・席の期限・空きを、何も変えずに点検して残す", "[--last]",
               _args(F("--last")), cmd_watch, "0 失敗なし  1 失敗あり（--last では古すぎる時も）", "zeyin watch", "status, doctor, env service --boot"),
-    "acceptance": ("調べる", "受入試験：番号ごとに目録の試験を流し、流した回を日付つきで全部残す。別の日の回と比べる", "[run] [--catalogue F] (--source DIR | --fresh REPO [--ref R]) [--only A-01,F-02] [--python PY] | history",
-               _args(arg("what", nargs="?", default="run", choices=["run", "history"]), arg("--catalogue"), arg("--source"), arg("--fresh"), arg("--ref"), arg("--only"), arg("--python")),
+    "acceptance": ("調べる", "受入試験：番号ごとに目録の試験を流し、流した回を日付つきで全部残す。別の日の回と比べる。1.0 に何が足りないかを出す", "[run] [--catalogue F] (--source DIR | --fresh REPO [--ref R]) [--only A-01,F-02] [--python PY] [--jobs N] | history | certify",
+               _args(arg("what", nargs="?", default="run", choices=["run", "history", "certify"]), arg("--catalogue"), arg("--source"), arg("--fresh"), arg("--ref"), arg("--only"), arg("--python"), arg("--jobs", type=int)),
                cmd_acceptance, "0 不合格なし  1 不合格あり・記録が消えている", "zeyin acceptance --fresh ~/src/zeyin-agent", "watch, audit verify"),
     "mcp": ("始める", "MCP が使える AI から ZEYIN に乗る入口。子は bridge として動き、本人だけの操作は出さない", "[serve] | config [--host claude|codex|opencode|json]",
             _args(arg("what", nargs="?", default="serve", choices=["serve", "config"]), arg("--host", default="claude")), cmd_mcp, "0  64 host が違う",

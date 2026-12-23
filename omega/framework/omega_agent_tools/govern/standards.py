@@ -66,3 +66,28 @@ def calibrate(truth, first, second):
     drift = sum(first[k] != second[k] for k in truth)
     return {"rounds": rounds, "disagreements": drift, "advisory_only": True,
             "ok": not drift and all(r["errors"] <= 1 and not r["fatal_misses"] for r in rounds)}
+
+
+def record_calibration(ledger, truth, first, second, principal):
+    """本人の判定と2回の盲検の照合を残す。標本の本文は扱わず、判定表の指紋と結果だけを持つ。"""
+    if principal != "owner":
+        raise PermissionError("照合を記録できるのは本人だけ（判定表が本人の判定だから）")
+    result = calibrate(truth, first, second)
+    held = {**result, "truth_sha256": audit.digest(truth), "rounds_sha256": [audit.digest(first), audit.digest(second)]}
+    with ledger.tx():
+        ledger.db.execute("INSERT OR REPLACE INTO meta VALUES('calibration',?)", (json.dumps(held),))
+        ledger.event("calibration.recorded", ref=("standards", "calibration", audit.digest(held)),
+                     outcome="pass" if result["ok"] else "fail", principal=principal)
+    return held
+
+
+def recorded(ledger):
+    """残した照合の結果。台帳の番号と合わなければ拒む。"""
+    row = ledger.one("SELECT value FROM meta WHERE key=?", ("calibration",))
+    if not row:
+        return None
+    held = json.loads(row[0])
+    events = [e for e in ledger.events() if e["type"] == "calibration.recorded"]
+    if not events or events[-1]["object"]["sha256"] != audit.digest(held):
+        raise Conflict("照合の記録と監査記録が合わない")
+    return held
