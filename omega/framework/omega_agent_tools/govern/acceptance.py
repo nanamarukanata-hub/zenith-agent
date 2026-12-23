@@ -83,6 +83,8 @@ def load(path: Path) -> dict:
         for key in ("tests", "needs"):
             if not isinstance(item.get(key, []), list):
                 raise AcceptError(f"{item['id']} の {key} は一覧で書く")
+        if "probe" in item and not re.fullmatch(r"B-\d{2}", str(item["probe"])):
+            raise AcceptError(f"{item['id']} の probe は搭乗証の試験番号（B-01 の形）で書く")
     for item in items:
         unknown = [n for n in item.get("needs", []) if n not in seen]
         if unknown:
@@ -157,8 +159,50 @@ def _head(source: Path) -> dict:
     return {"path": str(source), "head": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain", "--", "."))}
 
 
-def judge(items: list[dict], results: dict[str, str], found: dict[str, list[str]]) -> dict[str, dict]:
-    """番号ごとの、自分の試験だけから見た状態。needs は settle で足す。"""
+def seat_evidence() -> dict[str, dict]:
+    """割り当てた席（config.yaml の seats）ごとの、いま有効な搭乗証と、その中の実席の試験。席が読めなければ理由を残す。"""
+    import yaml
+    from ..cockpit import seats
+    from ..engine.paths import home
+    path = home() / "config.yaml"
+    data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
+    out = {}
+    for name in sorted(set((data.get("seats") or {}).values())):
+        try:
+            status, card, why = seats.card(seats.get(name))
+        except (seats.SeatError, OSError, ValueError) as e:
+            out[name] = {"card": "none", "why": getattr(e, "why", str(e)), "tests": {}}
+            continue
+        held = card if status != "none" else None
+        out[name] = {"card": status, "why": why, "issued_at": held and held.get("issued_at"),
+                     "tests": {t["id"]: {"result": t["result"], "evidence": t["evidence"]} for t in (held or {}).get("tests", [])}}
+    return out
+
+
+def by_seats(number: str, seen: dict[str, dict]) -> tuple[str, str]:
+    """実席の試験 number を、割り当てた席の全部が搭乗証で通しているか。"""
+    if not seen:
+        return "part", "席の割り当てが無い（config.yaml の seats）。実席の確認ができない"
+    failed = [n for n, v in seen.items() if v["tests"].get(number, {}).get("result") == "fail"]
+    if failed:
+        return "fail", f"実席で落ちた: {', '.join(failed)}"
+    lacking = []
+    for name, v in seen.items():
+        row = v["tests"].get(number)
+        if v["card"] == "none":
+            lacking.append(f"{name}（{v['why'] or '搭乗証が無い'}）")
+        elif not row:
+            lacking.append(f"{name}（搭乗証にこの試験が無い。前の版の probe）")
+        elif row["result"] != "pass":
+            lacking.append(f"{name}（{row['evidence'][:80]}）")
+    if lacking:
+        return "part", f"実席で確かめていない席: {'、'.join(lacking)}。zeyin seat probe 席 --execute"
+    temporary = any(v["card"] == "provisional" for v in seen.values())
+    return "pass", f"実席 {'・'.join(seen)} の搭乗証で合格" + ("（仮の搭乗証を含む）" if temporary else "")
+
+
+def judge(items: list[dict], results: dict[str, str], found: dict[str, list[str]], seen: dict[str, dict] | None = None) -> dict[str, dict]:
+    """番号ごとの、自分の試験だけから見た状態。needs は settle で足す。seen は席ごとの搭乗証（seat_evidence）。"""
     out = {}
     for item in items:
         tests = found[item["id"]]
@@ -166,17 +210,24 @@ def judge(items: list[dict], results: dict[str, str], found: dict[str, list[str]
         bad = [t for t, v in got.items() if v in ("fail", "missing")]
         if bad:
             state, why = "fail", "落ちた・見つからない試験: " + ", ".join(t.rsplit(".", 1)[-1] for t in bad[:3])
-        elif not tests and not item.get("needs") and not item.get("across_days"):
+        elif not tests and not item.get("needs") and not item.get("across_days") and not item.get("probe"):
             state, why = ("manual", item["manual"]) if item.get("manual") else ("missing", "確かめる試験がまだ無い")
         elif any(v == "skip" for v in got.values()):
             state, why = "part", "飛ばした試験がある"
         elif item.get("manual"):
             state, why = "part", item["manual"]
+        elif item.get("probe") and seen is not None:
+            state, why = by_seats(item["probe"], seen)
+            if state == "pass" and tests:
+                why = f"{len(tests)} 件合格。" + why
         elif item.get("live"):
             state, why = "part", "仕組みは合格。実物の確認が残る: " + item["live"]
         else:
             state, why = "pass", f"{len(tests)} 件合格" if tests else ""
         out[item["id"]] = {"id": item["id"], "state": state, "reason": why, "tests": got}
+        if item.get("probe") and seen is not None:
+            out[item["id"]]["seats"] = {n: {"card": v["card"], "issued_at": v.get("issued_at"), **v["tests"].get(item["probe"], {"result": None})}
+                                        for n, v in seen.items()}
     return out
 
 
@@ -248,7 +299,8 @@ def across_days(row: dict, items: list[dict], now: dict[str, dict], today: str) 
 
 
 def run(catalogue: Path, source: Path, only: list[str] | None = None, python: str | None = None, record: bool = True,
-        principal: str = "unknown", now: datetime | None = None) -> dict:
+        principal: str = "unknown", now: datetime | None = None, seen: dict[str, dict] | None = None) -> dict:
+    """seen を渡さなければ、この機械の割り当てた席の搭乗証を読む。"""
     from . import audit
     book = load(catalogue)
     source = source_dir(source)
@@ -267,7 +319,9 @@ def run(catalogue: Path, source: Path, only: list[str] | None = None, python: st
     results = run_tests(source, sorted({t for ts in found.values() for t in ts}), python=python)
     now = now or datetime.now(timezone.utc)
     stamp, today = now.strftime("%Y%m%dT%H%M%S%fZ"), now.strftime("%Y-%m-%d")
-    base = judge(items, results, found)
+    if seen is None and any(i.get("probe") for i in items):
+        seen = seat_evidence()
+    base = judge(items, results, found, seen)
     first = settle(items, base)  # 別の日の回とは、needs まで足した状態で比べる（残す記録もその状態）
     for item in items:
         if item.get("across_days"):

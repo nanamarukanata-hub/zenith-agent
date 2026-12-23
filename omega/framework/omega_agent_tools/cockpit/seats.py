@@ -216,6 +216,18 @@ def issue(ledger, seat, tests: list[dict], capabilities: list[str], provisional:
     return card
 
 
+def withdraw(ledger, name: str) -> dict | None:
+    """搭乗証を取り下げる。最新の実席の試験で落ちた席に、前の搭乗証を使わせない。消さずに名前を変えて残し、台帳に書く。"""
+    path = card_path(name)
+    if not path.is_file():
+        return None
+    held = json.loads(path.read_text(encoding="utf-8"))
+    with ledger.tx():
+        ledger.event("card.revoked", ref=("card", name, hashlib.sha256(json.dumps(held, sort_keys=True).encode()).hexdigest()), outcome="revoked")
+    path.rename(path.with_name(f"{name}.json.revoked-{datetime.now().astimezone():%Y%m%dT%H%M%S%f}"))
+    return held
+
+
 def card(seat) -> tuple[str, dict | None, str]:
     """(valid・provisional・none, 搭乗証, 理由)。版・実行ファイル・モデル・人格のどれかが変わっていれば無効。"""
     path = card_path(seat["id"])

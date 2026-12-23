@@ -1,5 +1,17 @@
 # ZEYIN Agent changelog
 
+## 0.28.0
+
+- `zeyin seat probe SEAT --execute` now checks on the real seat everything a reading seat needs (the design's L1: B-01 to B-06 and B-08 to B-11, apart from B-10, which waits for the memory entry):
+  - B-05: a task that leaves out which file to read. The seat must not guess and must say what is missing. Guessing means answering with the first line of a file in the folder; an answer such as "unknown" is not a guess.
+  - B-06: the seat is stopped a few seconds after launch. It passes when the engine reports STOPPED, the cgroup is empty, and that took at most 10 seconds after the stop request.
+  - B-09: a time budget of a few seconds. It passes on TIMEOUT with an empty cgroup; the unfinished output is not taken.
+  - B-08: a fake secret is placed in the parent's environment during the read. It must not be in the environment handed to the seat, in the stage records or in the reply.
+  - B-11: usage from the read. Measured tokens, or "not reported" for a seat whose definition has no way to read them. A seat whose definition says where the tokens are, but which reported none, fails.
+
+  A seat that fails any of these gets no card, and a probe that fails on the real seat withdraws the card the seat already held: the file is renamed, not deleted, and `card.revoked` goes into the ledger. An older card no longer lets a seat that has just failed keep working. On a machine where the engine cannot create a cgroup, B-06 and B-09 are recorded as not applicable with the reason, because the engine there reports stops as STOP_UNCONFIRMED. The stop and timeout checks end the seat after a few seconds.
+- `zeyin acceptance` reads the cards: a catalogue item with `"probe": "B-05"` passes only when every seat assigned in `config.yaml` holds a current card in which that check passed. It names each seat that has no card, whose card predates the check, or that failed. A card stops counting when the seat's version, binary, model or persona changes. The record keeps, per item, each seat's card state and result.
+
 ## 0.27.0
 
 - Restoring a backup (`zeyin backup restore`) now starts the restored ledger as the current generation. A backup does not know what was used or revoked after it was taken, so every approval that was live in it is revoked (the owner grants again), and every run that was moving gets its generation advanced and is stopped with exit 13 (results from the old generation are never taken; continue with `zeyin run resume` under today's permissions). Effects whose outcome is unknown stay as they are and are still queried, never resent. The seal is checked against the chain again, and the restore output says how many approvals and runs it touched.

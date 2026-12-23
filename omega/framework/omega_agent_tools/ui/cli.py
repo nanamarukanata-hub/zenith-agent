@@ -473,7 +473,10 @@ def cmd_seat(a) -> Out:
     got = probe.run(Ledger(), a.seat, execute=a.execute, write=a.write, keep=home() / "state/probes" if a.execute else None)
     failed = [t for t in got["tests"] if t["result"] == "fail"]
     text = table([[t["id"], P.state(t["result"]), t["evidence"]] for t in got["tests"]], ["試験", "結果", "証拠"])
-    return Out(got, exit=1 if failed else 0, outcome="probed" if a.execute else "preview", text=text + ("" if a.execute else "\n\n席を呼んで確かめるには --execute（読む試験1回。--write で書く試験も1回）"))
+    after = "\n\n席を呼んで確かめるには --execute（読む・欠けた依頼・止める・時間切れで4回、--write で書く試験も1回。止める2回は数秒で止める）"
+    if a.execute:
+        after = "\n\n落ちたので、前の搭乗証を取り下げた（名前を変えて残した）。直してから probe をやり直す" if got.get("withdrawn") else ""
+    return Out(got, exit=1 if failed else 0, outcome="probed" if a.execute else "preview", text=text + after)
 
 
 def cmd_packet(a) -> Out:

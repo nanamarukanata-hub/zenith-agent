@@ -62,6 +62,30 @@ class 受入(SuitCase):
         events = [e for e in self.ledger.events() if e["type"] == "acceptance.recorded"]
         self.assertEqual([(e["object"]["ref"], e["outcome"], e["actor"]["principal"]) for e in events], [(got["stamp"], "fail", "pilot")])
 
+    def test_B系は_割り当てた席の全部の搭乗証にある実席の試験で決まる(self):
+        from omega_agent_tools.engine import paths
+        self.write({"id": "B-01", "tests": ["test_demo.Demo.test_ほか"], "probe": "B-01", "live": "実物"}, {"id": "B-05", "probe": "B-05", "live": "実物"})
+        (paths.home() / "config.yaml").write_text("seats:\n  planner: other\n  implementer: maker\n  reviewer: other\n", encoding="utf-8")
+        from omega_agent_tools.cockpit import seats
+        for name in ("maker", "other"):  # 準備で出た搭乗証を消して、片方だけに出し直す
+            seats.card_path(name).unlink(missing_ok=True)
+        self.card("maker")
+        got = {r["id"]: r for r in accept.run(self.book, self.src, record=False)["items"]}
+        self.assertEqual(got["B-01"]["state"], "part")
+        self.assertIn("other（搭乗証が無い）", got["B-01"]["reason"])
+        self.assertEqual((got["B-01"]["seats"]["maker"]["result"], got["B-01"]["seats"]["other"]["result"]), ("pass", None))
+        self.card("other", provisional=True)
+        got = {r["id"]: r for r in accept.run(self.book, self.src, record=False)["items"]}
+        self.assertEqual((got["B-01"]["state"], got["B-05"]["state"]), ("pass", "part"))
+        self.assertIn("仮の搭乗証", got["B-01"]["reason"])
+        self.assertIn("前の版の probe", got["B-05"]["reason"])  # 新しい試験の無い搭乗証は、確かめたことにしない
+        failed = {"maker": {"card": "valid", "why": "", "tests": {"B-05": {"result": "fail", "evidence": "推測した"}}}}
+        self.assertEqual(accept.by_seats("B-05", failed), ("fail", "実席で落ちた: maker"))
+        self.assertEqual(accept.by_seats("B-05", {})[0], "part")
+        self.write({"id": "B-01", "probe": "B1"})
+        with self.assertRaises(accept.AcceptError):
+            accept.run(self.book, self.src, record=False)
+
     def test_別の日の回と比べ_違えば失敗_消した回は分かる(self):
         self.write({"id": "F-01"}, {"id": "B-01", "tests": ["test_demo.Demo.test_ほか"]}, {"id": "A-13", "across_days": True})
         first = accept.run(self.book, self.src, now=self.day(22))
