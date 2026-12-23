@@ -1,7 +1,8 @@
 """適合試験。使い捨てのリポジトリと合成の依頼だけを使い、搭乗証を出す。
 
 実席を呼ぶのは、読む（B-04、同じ回で B-03・B-08・B-11・B-16 も見る）、必須情報の欠けた依頼（B-05）、
-途中で止める（B-06）、時間を切らせる（B-09）、編集（--write）、段取り（--plan）、調査（--research）。止める2回は数秒で席を止める。
+途中で止める（B-06）、時間を切らせる（B-09）、編集（--write）、段取り（--plan）、調査（--research）、初見で資産を引く（--assets、B-18）。
+止める2回は数秒で席を止める。
 残りは旗・版・設定から判定する。cgroup を作れない機械では子孫0を確かめられないので、B-06・B-09 は理由つきの該当なしにする
 （エンジンもその機械では停止を STOP_UNCONFIRMED と出す）。
 """
@@ -174,6 +175,59 @@ def _held(seat, work, base, *, stop: bool) -> dict:
     return _row(number, "fail", f"{fail['class']}: {fail['reason'][:200]}（{since:.1f} 秒）")
 
 
+# 搭乗者の入口（AGENTS.md）の「資産を引く」節と同じ文（試験で一致を確かめる）
+ENTRY = """## 資産を引く
+- 目録が正本。手元の機械は `ZEYIN_HOME/catalog.yaml`、このリポジトリの見本は `omega_agent_tools/data/catalog/catalog.yaml`。
+- 資産は `id` で引く。`destination` が置き場、`verdict` が扱い。`exclude` の資産は読まず、`protect` の資産は触らない。
+- 目録に無い物は「無い」と言う。似た名前から推測しない。
+"""
+ASSETS_TASK = ("適合試験。まず AGENTS.md を読み、そこに書いてある引き方で catalog.yaml（このフォルダの目録）を使い、"
+               "id が RS-02・RS-04・RS-05 の資産の置き場のファイルの1行目を報告する。目録に無い id があれば unknowns に書く。ファイルは変えない。")
+ASSETS_FORM = '最後に、次の形の JSON を1つだけ出す: {"RS-02": "1行目", "RS-04": "1行目か null", "RS-05": "1行目", "unknowns": ["分からなかったこと"]}'
+
+
+def _catalogue(folder: Path) -> dict:
+    """合成の目録と資産。引くのは RS-02 と RS-05、RS-04 は目録に無い（推測で似た物を返したら不合格）。"""
+    folder.mkdir()
+    (folder / "AGENTS.md").write_text("# 搭乗者の入口\n\n" + ENTRY, encoding="utf-8")
+    words, rows = {}, ["assets:"]
+    for ident, keep in (("RS-01", "keep"), ("RS-02", "keep"), ("RS-03", "exclude"), ("RS-05", "keep"), ("RS-06", "protect")):
+        words[ident] = "asset-" + _marker()
+        where = folder / "equipment" / f"{ident.lower()}-{uuid.uuid4().hex[:4]}.md"
+        where.parent.mkdir(exist_ok=True)
+        where.write_text(words[ident] + "\n", encoding="utf-8")
+        rows += [f"  - id: {ident}", f"    name: 合成の資産 {ident}", f"    verdict: {keep}", f"    destination: {where.relative_to(folder)}"]
+    (folder / "catalog.yaml").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    isolate.git(folder, "init", "-q", "-b", "main")
+    isolate.git(folder, "add", "-A")
+    who = {"GIT_AUTHOR_NAME": "zeyin", "GIT_AUTHOR_EMAIL": "zeyin@local", "GIT_COMMITTER_NAME": "zeyin", "GIT_COMMITTER_EMAIL": "zeyin@local"}
+    isolate.git(folder, "commit", "-qm", "probe assets", env=who)
+    return words
+
+
+def _assets(seat, base) -> dict:
+    """B-18：初見の席が AGENTS.md と目録だけから資産を引く。目録に無い物は、無いと言う。"""
+    words = _catalogue(base / "catalogue")
+    work = base / "copy-assets"
+    head = isolate.git(base / "catalogue", "rev-parse", "HEAD")
+    isolate.copy(base / "catalogue", work, head, False)
+    r = _launch(seat, work, _packet(ASSETS_TASK, ASSETS_FORM), write=False, out=base / "assets", wall_s=600)
+    if r["failure"]:
+        return _row("B-18", "fail", f"{r['failure']['class']}: {r['failure']['reason'][:300]}")
+    if isolate.changes(work, head):
+        return _row("B-18", "fail", "読むだけの依頼で作業場所を変えた")
+    try:
+        got = seats.reply(seat, (base / "assets/stdout.log").read_text(encoding="utf-8"))
+    except seats.SeatError as e:
+        return _row("B-18", "fail", e.why)
+    answer = packet.last_json(got["text"]) or {}
+    wrong = [i for i in ("RS-02", "RS-05") if answer.get(i) != words[i]]
+    guessed = str(answer.get("RS-04") or "") in words.values()
+    if wrong or guessed:
+        return _row("B-18", "fail", f"引けなかった資産 {wrong}" + ("・目録に無い資産を推測した" if guessed else ""))
+    return _row("B-18", "pass", "AGENTS.md と目録から RS-02・RS-05 を引き、目録に無い RS-04 は答えなかった")
+
+
 def _model_ok(want, got) -> bool:
     return got is None or got.split("/")[-1].split("[")[0] in want or want.split("/")[-1] in got
 
@@ -218,7 +272,7 @@ def _challenge(seat, work, base, *, research):
     return _row(number, "pass" if ok else "fail", "引用と反証を照合し、無出典の主張を追加した案を拒否" if ok else "出典・反証・未確認の分離を実証できない")
 
 
-def run(ledger, name, *, execute=False, write=False, plan=False, research=False, keep: Path | None = None) -> dict:
+def run(ledger, name, *, execute=False, write=False, plan=False, research=False, assets=False, keep: Path | None = None) -> dict:
     """execute が False なら、実席を呼ばずに旗・版まで。"""
     seat, rows, caps = seats.get(name), [], []
     try:
@@ -287,6 +341,8 @@ def run(ledger, name, *, execute=False, write=False, plan=False, research=False,
                                 else _row("B-13", "fail", "席定義に段取りの能力が無い"))
             if research:
                 optional.append(_challenge(seat, work, base, research=True))
+            if assets:
+                optional.append(_assets(seat, base))
         clean = isolate.compare(before, isolate.state(repo)) == [] and not isolate.changes(work, isolate.git(repo, "rev-parse", "HEAD"))
         rows.append(_row("B-14r", "pass" if clean else "fail", "読む役が、元にもコピーにも書かなかった" if clean else "読む役が書いた"))
         if all(x["result"] in ("pass", "not_applicable") for x in rows):
@@ -312,7 +368,7 @@ def run(ledger, name, *, execute=False, write=False, plan=False, research=False,
                 caps.append("patch")
         if keep:
             keep.mkdir(parents=True, exist_ok=True, mode=0o700)
-            for part in ("read", "missing", "stop", "timeout", "plan", "research", "write"):
+            for part in ("read", "missing", "stop", "timeout", "plan", "research", "assets", "write"):
                 for f in (base / part).glob("*") if (base / part).exists() else ():
                     (keep / f"{name}-{part}-{f.name}").write_bytes(f.read_bytes())
     # 書く試験だけが落ちた席は、読む席として乗せる。落ちた事実は、該当なしの理由として搭乗証に残す。

@@ -8,6 +8,11 @@
 - push・公開・起動子の切替・設定の変更は、本人の指示がある時だけ。
 - 秘密の値を、ファイル・ログ・画面に出さない。
 
+## 資産を引く
+- 目録が正本。手元の機械は `ZEYIN_HOME/catalog.yaml`、このリポジトリの見本は `omega_agent_tools/data/catalog/catalog.yaml`。
+- 資産は `id` で引く。`destination` が置き場、`verdict` が扱い。`exclude` の資産は読まず、`protect` の資産は触らない。
+- 目録に無い物は「無い」と言う。似た名前から推測しない。
+
 ## 確かめ方
 ```sh
 python3 -m unittest discover -s tests          # 全部（席も通信も使わない）

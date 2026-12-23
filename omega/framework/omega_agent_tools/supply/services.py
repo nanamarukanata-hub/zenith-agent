@@ -154,6 +154,8 @@ def unit_dir() -> Path:
 
 WATCH = "zeyin-watch.service"
 TIMER = "zeyin-watch.timer"
+ACCEPT = "zeyin-acceptance.service"
+ACCEPT_TIMER = "zeyin-acceptance.timer"
 
 
 def _environment() -> str:
@@ -195,8 +197,30 @@ def watch_units(zeyin: str) -> dict[str, str]:
     return {WATCH: service, TIMER: timer}
 
 
+def acceptance_units(zeyin: str) -> dict[str, str]:
+    """config.yaml の acceptance: {fresh: 置き場, ref: 版} があれば、毎日1回（UTC 0:30）まっさらな複製で受入を流す単位と時計。
+    A-13（別の日の再現）は、同じ版・同じ目録を別の日に流して確かめる。"""
+    import yaml
+    from ..engine.paths import home
+    path = home() / "config.yaml"
+    data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
+    got = data.get("acceptance") or {}
+    if not got.get("fresh"):
+        return {}
+    words = [str(got["fresh"]), *([str(got["ref"])] if got.get("ref") else [])]
+    if any(c in w for w in words for c in '"\\\n\r%$'):
+        raise EnvError("config.yaml の acceptance.fresh・ref に、単位に書けない文字がある")
+    ref = f' --ref "{words[1]}"' if len(words) > 1 else ""
+    service = ("[Unit]\nDescription=ZEYIN: daily acceptance on a fresh clone\nAfter=local-fs.target\n\n"
+               f"[Service]\nType=oneshot\nDelegate=yes\n{_environment()}"
+               f'ExecStart={zeyin} acceptance --fresh "{words[0]}"{ref} --plain\nTimeoutStartSec=3600\nNice=10\n')
+    timer = ("[Unit]\nDescription=ZEYIN: run acceptance once a day\n\n[Timer]\nOnCalendar=*-*-* 00:30:00 UTC\nPersistent=true\nRandomizedDelaySec=5min\n\n"
+             "[Install]\nWantedBy=timers.target\n")
+    return {ACCEPT: service, ACCEPT_TIMER: timer}
+
+
 def units(zeyin: str) -> dict[str, str]:
-    return {UNIT: unit_text(zeyin), **watch_units(zeyin)}
+    return {UNIT: unit_text(zeyin), **watch_units(zeyin), **acceptance_units(zeyin)}
 
 
 def forgets_on_reboot(path: Path | None = None, table: str | None = None) -> str | None:
@@ -227,7 +251,7 @@ def forgets_on_reboot(path: Path | None = None, table: str | None = None) -> str
 
 
 def _combined(units_: dict) -> str:
-    return "\n".join(f"# {name}\n{body}" for name, body in units_.items())
+    return "\n".join(f"# {name}\n{body}" for name, body in units_.items() if body is not None)
 
 
 def _saved_path() -> Path:
@@ -258,7 +282,8 @@ def _save(units_: dict | None) -> None:
         return
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temp = path.with_name(".boot.json.new")
-    temp.write_text(json.dumps({"units": units_, "sha256": audit.digest(_combined(units_))}, ensure_ascii=False, indent=1), encoding="utf-8")
+    kept = {name: body for name, body in units_.items() if body is not None}
+    temp.write_text(json.dumps({"units": kept, "sha256": audit.digest(_combined(kept))}, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(temp, path)
 
 
@@ -274,15 +299,21 @@ def _write(want: dict, now: dict) -> None:
     for name, body in want.items():
         if now.get(name) == body:
             continue
+        if body is None:  # 設定を外した単位は、時計を止めてから消す
+            if name.endswith(".timer"):
+                _systemctl("disable", "--now", name)
+            (unit_dir() / name).unlink(missing_ok=True)
+            continue
         temp = unit_dir() / f".{name}.new"
         temp.write_text(body, encoding="utf-8")
         temp.chmod(0o644)
         os.replace(temp, unit_dir() / name)
     _systemctl("daemon-reload")
-    if UNIT in want:
+    if want.get(UNIT) is not None:
         _systemctl("enable", UNIT)
-    if TIMER in want:
-        _systemctl("enable", "--now", TIMER)  # 時計は今から刻む。常駐の単位は、常駐が別に起こされるので起こさない
+    for timer in (TIMER, ACCEPT_TIMER):
+        if want.get(timer) is not None:
+            _systemctl("enable", "--now", timer)  # 時計は今から刻む。常駐の単位は、常駐が別に起こされるので起こさない
 
 
 def restore(got: dict) -> list[str]:
@@ -298,10 +329,12 @@ def boot(zeyin: str, execute: bool = False, remove: bool = False) -> dict:
     """起動時の単位（常駐を確かめる単位と、見張りの単位・時計）を書く（remove なら外す）。前の単位は記録に残す。"""
     from datetime import datetime
     from ..engine.paths import home
-    want = {name: None if remove else text for name, text in units(zeyin).items()}
+    wanted = units(zeyin)
+    want = {name: None if remove else wanted.get(name) for name in (UNIT, WATCH, TIMER, ACCEPT, ACCEPT_TIMER)}
     now = {name: (unit_dir() / name).read_text(encoding="utf-8") if (unit_dir() / name).exists() else None for name in want}
     path, text = unit_dir() / UNIT, None if remove else _combined(want)
-    rows = [{"unit": name, "path": str(unit_dir() / name), "change": "same" if now[name] == want[name] else "remove" if remove else "write"} for name in want]
+    rows = [{"unit": name, "path": str(unit_dir() / name), "change": "same" if now[name] == want[name] else "remove" if want[name] is None else "write"}
+            for name in want if want[name] is not None or now[name] is not None]
     forgets = None if remove else forgets_on_reboot()
     if all(r["change"] == "same" for r in rows):
         if execute and not remove and saved() is None:
@@ -316,7 +349,7 @@ def boot(zeyin: str, execute: bool = False, remove: bool = False) -> dict:
         for name, body in old.items():
             (keep / name).write_text(body, encoding="utf-8")
     if remove:
-        for name in (TIMER, UNIT):
+        for name in (ACCEPT_TIMER, TIMER, UNIT):
             if now[name] is not None:
                 _systemctl("disable", name)
         for name in want:

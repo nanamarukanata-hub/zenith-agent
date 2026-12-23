@@ -1,5 +1,18 @@
 # ZEYIN Agent changelog
 
+## 0.31.0
+
+- **Acceptance reads real records.** A catalogue item may name `"evidence"` instead of a note saying it needs a person or a real system. The item is judged from this machine's records and passes only when they exist: `restore` (a restore drill), `severity` and `calibration` (the owner's recorded severity decisions and blind-review comparison), `families` (three model families passed the same reading task), `assets` (a first-time seat found assets from AGENTS.md and the catalogue) and `real-stages` (no unexplained UNKNOWN in real-seat stages, plus a full real-seat run). Missing records keep the item partial and name the next command.
+- **`zeyin backup drill`** restores the folders named in `backup.yaml` (`drill.paths`) from the latest backup into a throwaway directory. It compares contents, modes, link targets (following links into backed-up folders) and the excluded list with the live folders, restores and verifies the ledger, and records the result in the ledger. A link whose target is neither backed up nor provided by the OS fails the drill.
+- **`zeyin acceptance certify`** lists what the latest full run still lacks for 1.0. It never approves anything; switching, promotion and publication stay three separate owner approvals.
+- **Across days (A-13)** now compares only with an earlier full run of the same commit and the same catalogue. A new commit no longer counts as a reproducibility failure, and it cannot pass on the strength of an older version's run either.
+- **Daily acceptance.** With `acceptance: {fresh: REPO, ref: TAG}` in `config.yaml`, `zeyin env service` also writes a systemd timer that runs acceptance on a fresh clone at 00:30 UTC.
+- **Faster acceptance.** Test files run in parallel child processes (up to 3, `--jobs N`).
+- `zeyin standards calibrate --execute` (owner only) records the comparison, so A-09 and B-12 can be judged. `--samples DIR` lets the owner key their marks by file name.
+- `zeyin standards judge` has the reviewer seat mark 20 samples in one call, with names and order hidden, and writes the sheet `calibrate` reads.
+- A provider CLI that reports no usable auth profile is now classified `AUTH_EXPIRED` instead of `UNKNOWN`; A-02 re-reads the saved raw output of older `UNKNOWN` results with the current rules.
+- `zeyin seat probe SEAT --execute --assets` adds B-18: a first-time seat follows AGENTS.md and a synthetic catalogue to two assets and must not invent a third that is not listed. AGENTS.md now says where the catalogue is and how to use it.
+
 ## 0.30.1
 
 - Scope concurrent Linux stages and stop requests to the resolved ZEYIN home. Simultaneous launches with the same stage IDs get distinct cgroups and fallback process markers.

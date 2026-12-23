@@ -124,6 +124,31 @@ zeyin acceptance history     # 番号ごとに、何回流して何回合格し�
 
 合格した回だけを選ばないこと、緑になるまで流し直さないことは、記録が全部残ることで確かめられる。
 
+## 認定まで（zeyin acceptance certify）
+
+目録の番号に `"evidence"` を書くと、手作業や実物の分をこの機械の記録から判定する。
+
+| evidence | 何を読むか | 記録を作る命令 |
+|---|---|---|
+| `restore` | 復元訓練の記録 | `zeyin backup drill --execute` |
+| `severity` | 本人が確定した全基準の重大度と、照合の致命的見逃し0 | 本人が `zeyin standards confirm …`・`calibrate … --execute` |
+| `calibration` | 本人が合否を付けた20件の盲検2回の照合 | `zeyin standards judge --samples 標本 --out 1.json --execute` を2回、本人が `zeyin standards calibrate --samples 標本 --file 本人.json --rounds 1.json 2.json --execute` |
+| `families` | 同じ読む依頼に合格した系統（3系統） | `zeyin seat probe 席 --execute` |
+| `assets` | 初見の席が目録から資産を引けたか（B-18） | `zeyin seat probe 席 --execute --assets` |
+| `real-stages` | 実席の段の UNKNOWN と、全段を通した run | `zeyin run … --execute` |
+
+復元訓練の置き場は `backup.yaml` に書く。
+
+```yaml
+drill:
+  paths: [~/work/old-env]          # 照合する置き場
+  excludes: ~/work/excludes.txt    # 退避で除いた物の一覧（1行1パス）
+```
+
+別の日の再現（A-13）のために、`config.yaml` に `acceptance: {fresh: リポジトリ, ref: タグ}` を書いて `zeyin env service --boot --execute` を打つと、毎日 0:30 UTC にまっさらな複製で受入を流す単位が入る。
+
+`zeyin acceptance certify` は、最新の全番号の回と台帳だけから 1.0 に足りない物を出す。承認は代行しない。
+
 ## ほかの AI から乗る（MCP）
 
 MCP が使える AI（Claude Code・Codex・OpenCode など）は、`zeyin mcp` を通して ZEYIN に乗れる。
